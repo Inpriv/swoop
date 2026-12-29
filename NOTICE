@@ -1,0 +1,4 @@
+Swoop is under the MIT licence, see LICENSE. One file comes from elsewhere:
+
+crates/core/protocols/fake-input.xml is from KDE's plasma-wayland-protocols,
+Copyright 2015 Martin Gräßlin, LGPL-2.1-or-later.

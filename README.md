@@ -296,4 +296,4 @@ Community Sample Library and Meta Open Sound.
 
 ## Licence
 
-[MIT](LICENSE). One protocol file from KDE is LGPL-2.1-or-later.
+[MIT](LICENSE). One protocol file from KDE is LGPL-2.1-or-later, see [NOTICE](NOTICE).
