@@ -165,7 +165,7 @@ def undo(new):
     r = s.cmd("undo"); assert r.returncode == 0 and "taken back" in r.stdout, r
     assert s.wait(lambda: s.pad()["text"] == ""), s.pad()
     m = open("/tmp/fake_messages.json").read(); assert "Undo one of your earlier tasks" in m and "write hello" in m and "type hello" in m, m[-900:]
-    h = s.history(); assert h[1]["undoes"] == h[0]["id"] and h[1]["undone"] and h[1]["task"] == "undo", h[1]
+    assert s.wait(lambda: len(s.history()) == 2); h = s.history(); assert h[1]["undoes"] == h[0]["id"] and h[1]["undone"] and h[1]["task"] == "undo", h[1]
     assert "undo: write hello" in s.cmd("last").stdout, s.cmd("last").stdout
     assert "nothing left to undo" in str(s.cmd("undo")), "undid the same task twice"
 def undo_later_asks(new):
@@ -180,7 +180,8 @@ def undo_question(new):
     """An answer to a question keeps the undo going."""
     s = new(["type hello\ndone wrote it", "ask Which one?", "key ctrl+z\ndone taken back"])
     s.cmd("do", "write hello"); s.cmd("undo"); r = s.cmd("do", "the first one"); assert r.returncode == 0, r
-    assert s.wait(lambda: s.pad()["text"] == ""), s.pad(); h = s.history()[-1]; assert h["undone"] and h["undoes"] == s.history()[0]["id"], h
+    assert s.wait(lambda: s.pad()["text"] == "" and len(s.history()) == 3), s.pad()  # the notes are written just after the answer
+    h = s.history()[-1]; assert h["undone"] and h["undoes"] == s.history()[0]["id"], h
     m = open("/tmp/fake_messages.json").read(); assert "type hello" in m and "the first one" in m
 def survives(new):
     s = new(["done one"]); s.srv.kill(); s.srv.wait()
