@@ -246,8 +246,9 @@ function hands(me) {
 const row = d => $(`[data-desk=${d}]`), cell = d => row(d).querySelector('td span');
 const desk = (d, answer) => async h => { await h.find(row(d), 'Looking it up'); await h.mark(cell(d), 'box'); return answer; };
 const wear = id => async h => {
-  const b = $(`[data-theme=${id}]`);
+  const b = $(`[data-theme=${id}]`), had = theme === id;
   await h.find(b, 'Finding the themes', .3); await h.click(b, `Clicking ${THEMES[id].name}`);
+  if (had) return `Already wearing ${THEMES[id].name}`;
   return id === 'swoop' ? 'Back to my own feathers' : `${THEMES[id].name}, hills included`;
 };
 const send = async (h, el = $('#send')) => {
@@ -258,7 +259,7 @@ const send = async (h, el = $('#send')) => {
 };
 const TRICKS = [
   [/catp|mocha/, wear('catppuccin')], [/gruv/, wear('gruvbox')], [/nord/, wear('nord')], [/ros[eé]|pine/, wear('rose-pine')],
-  [/(default|original|normal|yellow|swoop('s)?) (theme|colou?r)|back to|reset/, wear('swoop')],
+  [/(default|original|normal|yellow|swoop('s)?) (theme|colou?r|style)|(theme|colou?rs?|style|set|change|switch|turn|go|back)\b.*\bto (swoop|default|normal|yellow)|(theme|colou?rs?|style|make it|wear) (swoop|default|normal|yellow)|^swoop\W*$|go back$|reset/, wear('swoop')],
   [/theme|colou?r|style|dark|light mode/, async h => { await h.find($('.swatches'), 'Finding the themes', .3); await h.mark($('#h-themes'), 'underline'); return 'Five to pick from. Try “make it gruvbox”'; }],
   [/wall|ultra|wide|background|hills/, async h => { await h.find($('#save'), 'Finding the wallpaper'); await h.mark($('#save'), 'box'); return 'This one is made for the screen you are on'; }],
   [/send|mail|ana\b/, send],
@@ -266,6 +267,8 @@ const TRICKS = [
   [/sway/, desk('sway', 'Yes. Every test passes on Sway')], [/niri|river|wayfire|labwc/, desk('hyprland', 'Same protocols as Sway, not tried yet')],
   [/gnome/, desk('gnome', 'Not on Wayland. GNOME lacks the protocols Swoop needs')], [/kde|plasma/, desk('plasma5', 'Plasma 5.27 works, apart from accented letters. Plasma 6 is untried')],
   [/x11|xorg|i3|openbox/, desk('x11', 'Yes, tested on Openbox')],
+  [/^(what|who)('s| is| are)? (is )?(swoop|this|it|you)\W*$/, async h => { await h.find($('.wordmark'), 'Going up'); await h.mark($('.tag'), 'underline'); return 'A desktop agent for Arch Linux. You say it, Swoop does the clicking and typing'; }],
+  [/how .*\bworks?\W*$/, async h => { await h.find($('.words'), 'Finding the demo', .3); await h.mark($('.words h3'), 'underline'); return 'The model writes short lines and Swoop runs each one right away. Watch both here'; }],
   [/work|support|desktop|compositor|wayland/, async h => { await h.find($('.where table'), 'Looking it up'); await h.mark(row('sway').firstElementChild, 'circle'); return 'Sway is the best tested. The whole list is here'; }],
   [/key ?bind|bind|shortcut|hotkey/, async h => { await h.find($('.tabs'), 'Finding the key bindings', .3); await h.mark($('.tabs [aria-selected=true]'), 'box'); return 'Pick your desktop and copy the lines'; }],
   [/install|get (it|swoop|started)|download|pacman|package|set ?up/, async h => { await h.find($('#cmd-install'), 'Finding the install command'); await h.mark($('#cmd-install').parentElement, 'box'); return 'Three lines, on Arch. Then add your OpenRouter key'; }],
