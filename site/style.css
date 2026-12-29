@@ -6,7 +6,7 @@
   --bar:#36434f;--mask:#212a33;--text:#f1f4f6;--quiet:#aebac5;--signal:#ffc629;--ink:#1d252d;--card:#edf1f4;
   /* The nearest ridge: the page stands on it. */
   --ground:#1b2632;--sky:#1a273a;
-  --pad:clamp(1.25rem,4.4vw,12rem);
+  --pad:max(clamp(1.25rem,4.4vw,12rem),env(safe-area-inset-left),env(safe-area-inset-right));
   --gap:clamp(4.5rem,11vh,10rem);
   --line:color-mix(in srgb,var(--text) 16%,transparent);
   color-scheme:dark;
@@ -16,14 +16,14 @@
    monitor gets the same comfortable size as the 16:9 one it is as tall as. */
 html{font-size:clamp(16px,min(.35vw + 11px,.55vh + 13px),25px);background:var(--ground);-webkit-text-size-adjust:100%}
 body{margin:0;position:relative;background:var(--ground);color:var(--text);font:430 1.06rem/1.55 Archivo,system-ui,sans-serif;overflow-x:hidden}
-h1,h2,h3,p,dl,dd,figure,pre{margin:0}
-h2{font-weight:800;font-size:clamp(2.1rem,1.2rem + 3.1vmin + .5vw,4.6rem);line-height:1.02;letter-spacing:-.022em;text-wrap:balance}
+h1,h2,h3,p,figure,pre{margin:0}
+h2{font-weight:800;font-size:clamp(2.1rem,1.2rem + 3.1vmin + .5vw,4.6rem);line-height:1.02;letter-spacing:-.022em;text-wrap:balance;width:fit-content}
 h3{font-weight:700;font-size:1.2rem;line-height:1.3}
 p{max-width:62ch;text-wrap:pretty}
 a{color:inherit;text-underline-offset:.18em;text-decoration-thickness:.08em}
 a:hover{text-decoration-thickness:.16em}
 :focus-visible{outline:3px solid var(--signal);outline-offset:3px;border-radius:4px}
-pre,code,dt{font-family:Mono,ui-monospace,monospace}
+pre,code{font-family:Mono,ui-monospace,monospace}
 canvas,video{display:block;max-width:100%}
 section{padding:var(--gap) var(--pad)}
 .big{font-weight:640;font-size:clamp(1.35rem,1rem + 1.3vmin + .35vw,2.3rem);line-height:1.32;letter-spacing:-.01em}
@@ -100,6 +100,54 @@ section{padding:var(--gap) var(--pad)}
 .letter button:hover{background:#185743}
 .know h3{margin-bottom:.8rem}
 
+/* ---- say it in your own words */
+.say-text p,.commands-text p{margin-top:1rem;color:var(--quiet);font-size:1.12rem}
+.say code,.commands-text code{font-size:.92em}
+.asked{margin-top:2.6rem;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2.4rem 3.4rem}
+.asked p{margin-top:1rem;color:var(--quiet);font-size:.98rem}
+ul{list-style:none;margin:0;padding:0}
+.lines{margin-top:.7rem}
+.lines li{border-top:1px solid var(--line);font-size:.98rem;line-height:1.55}
+.lines li>code{display:block;padding:.85rem 0}
+.lines button{width:100%;display:grid;grid-template-columns:1fr auto;gap:1rem;align-items:baseline;padding:.85rem 0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.lines code{color:var(--quiet);overflow-wrap:anywhere}
+.lines b{font-weight:400;color:var(--text)}
+.lines span{font:600 .9rem/1 Archivo,sans-serif;color:var(--quiet)}
+.lines button:hover :is(span,b){color:var(--signal)}
+
+/* ---- every command */
+.commands{background:var(--card);color:var(--ink)}
+.commands :focus-visible{outline-color:var(--ink)}
+.commands-text p{color:color-mix(in srgb,var(--ink) 78%,transparent)}
+.board{margin-top:2.6rem;display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:2rem 3.4rem;align-items:start}
+.group+.group{margin-top:1.8rem}
+.group h3{margin-bottom:.4rem}
+.group li>button{width:100%;display:grid;grid-template-columns:14.5rem 1fr;gap:.1rem 1rem;align-items:baseline;border:0;border-radius:.55rem;background:none;color:inherit;font:inherit;text-align:left;padding:.62rem .8rem;margin-left:-.8rem;cursor:pointer}
+.group code{font-size:.95rem;justify-self:start}.group i{opacity:.62}
+.group li>button:hover{background:color-mix(in srgb,var(--ink) 8%,transparent)}
+.group li>button[aria-expanded=true]{background:var(--ink);color:var(--card)}
+.term{position:sticky;top:1.6rem;background:#1d252d;color:#f1f4f6;border-radius:.9rem;padding:1.1rem 1.4rem 1.4rem;min-width:0}
+.term :focus-visible{outline-color:#ffc629}
+.term .line{max-width:none;display:grid;grid-template-columns:auto 1fr auto;gap:.8rem;align-items:center;min-height:2.6rem;font-family:Mono,ui-monospace,monospace;font-size:1.04rem;line-height:1.5}
+.term .line code{overflow-wrap:anywhere}
+.typing .line code::after{content:"";display:inline-block;width:.55em;height:1.1em;vertical-align:-.18em;margin-left:.1em;background:#ffc629}
+.term button{font:600 .9rem/1 Archivo,sans-serif;color:#f1f4f6;background:#3b4753;border:0;border-radius:.45rem;padding:.6rem .75rem;cursor:pointer}
+.term button:hover{background:#4c5a68}
+.term .out{margin-top:.9rem;font-family:Mono,ui-monospace,monospace;font-size:.92rem;line-height:1.7}
+.term .out:empty{display:none}
+.term pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}
+.typing .out,.typing .more{visibility:hidden}
+.quiet{color:#93a1ae}.good{color:#8fd694}.warn{color:#ffc629}.strong{font-weight:700}
+.term .row{display:grid;grid-template-columns:2.6rem 6.6rem 1fr;gap:0 .8rem}
+.term .more{margin-top:1.1rem;color:#aebac5;line-height:1.5}
+.look{display:flex;flex-direction:column;gap:.55rem;width:min(100%,23rem);padding:.2rem 0 .3rem;font-family:Archivo,sans-serif}
+.look .says{font-size:1.06rem;font-weight:500}
+.look .bar{box-shadow:0 0 0 1px #0006}
+.choice{display:flex;gap:.5rem;margin-top:.7rem}
+.choice span{font:640 .95rem/1 Archivo,sans-serif;border-radius:.55rem;padding:.62rem .85rem;background:color-mix(in srgb,var(--ink) 12%,transparent)}
+.choice .chosen{background:var(--ink);color:var(--card)}
+@media (scripting:none){.live{display:none}.group li>button{cursor:auto}}
+
 /* ---- themes */
 .themes-text p{margin-top:1rem;color:var(--quiet);font-size:1.12rem}
 .swatches{margin-top:2.2rem;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:1rem}
@@ -129,9 +177,7 @@ section{padding:var(--gap) var(--pad)}
 .tabs button:hover{background:color-mix(in srgb,var(--ink) 9%,transparent)}
 .tabs [aria-selected=true]{background:var(--ink);color:var(--card)}
 .keys pre{min-height:7.4em;white-space:pre-wrap;overflow-wrap:anywhere}
-dl{display:grid;grid-template-columns:auto 1fr;gap:.55rem 1.4rem;margin-top:.9rem;align-items:baseline}
-.keys .cmd+h3{margin-top:2rem}
-dt{font-size:.95rem}dt i{opacity:.7}
+.next{margin-top:1.4rem!important}
 .where{grid-column:1/-1}
 table{border-collapse:collapse;width:100%;margin:.7rem 0 1.4rem}
 th,td{text-align:left;font-weight:430;vertical-align:top;padding:.62rem 1.4rem .62rem 0;border-bottom:1px solid color-mix(in srgb,var(--ink) 18%,transparent)}
@@ -209,6 +255,12 @@ footer p:last-child{display:flex;flex-wrap:wrap;gap:.4rem 1.6rem}
   .points .big,.points .note{margin-top:0}
   .asks{display:grid;grid-template-columns:minmax(20rem,.62fr) minmax(0,2.1fr);gap:4rem}
   .asks-body{margin-top:.3rem}
+  .say,.commands{display:grid;grid-template-columns:minmax(20rem,.62fr) minmax(0,2.1fr);gap:4rem}
+  .asked,.board{margin-top:.3rem}
+  .board{grid-template-columns:minmax(0,1.7fr) minmax(0,1fr)}
+  .list{columns:2;column-gap:3.4rem}
+  .group{break-inside:avoid;padding-bottom:1.8rem}
+  .group+.group{margin-top:0}
   .themes{display:grid;grid-template-columns:minmax(20rem,.62fr) minmax(0,2.1fr);gap:2.4rem 4rem}
   .swatches{margin-top:0;grid-row:span 2}
   .swatches canvas{height:36vh}
@@ -254,10 +306,101 @@ footer p:last-child{display:flex;flex-wrap:wrap;gap:.4rem 1.6rem}
   .points .dot{margin-right:0}
   th{width:42%}
 }
-@media (max-width:430px){.cmd pre{padding-top:3.4rem;padding-right:1.2rem}.tries button:nth-child(n+4){display:none}.bar button svg{width:1.4rem}}
 @media (max-height:560px) and (min-width:700px){.hero{padding-top:1.4rem;padding-bottom:6rem}.wordmark{width:44vw}.tries{display:none!important}}
 
-@media (max-height:760px) and (max-width:860px){.tries{display:none!important}}
+/* ---- phones: one column, thumbs instead of a mouse */
+@media (max-width:860px){
+  .asked,.board{grid-template-columns:minmax(0,1fr)}
+  /* The answer opens right under the command. */
+  .term{position:static;border-radius:0 0 .7rem .7rem;margin-bottom:.8rem;padding:.7rem .9rem 1.1rem}
+  .group li>button{margin-left:0;padding:.75rem .9rem}
+  .group ul{margin:0 -.9rem}
+  .group li>button[aria-expanded=true]:has(+.term){border-radius:.7rem .7rem 0 0}
+  .group li>button{position:relative;padding-right:3rem}
+  .group li>button::after{content:"";position:absolute;right:1.2rem;top:50%;width:.5rem;height:.5rem;margin-top:-.42rem;border:solid;border-width:0 .13rem .13rem 0;rotate:45deg;opacity:.6;transition:rotate .15s}
+  .group li>button[aria-expanded=true]::after{rotate:225deg;margin-top:-.12rem}
+}
+@media (max-width:700px){
+  :root{--gap:3.9rem}
+  body{-webkit-tap-highlight-color:transparent}
+  button,a,input{touch-action:manipulation}
+  h2{font-size:2.15rem}
+  .hero{padding-top:max(3.4rem,11svh);padding-bottom:13.5rem}
+  .tag{text-wrap:balance}
+  .go{display:grid;grid-template-columns:1fr 1fr;gap:.6rem;max-width:26rem}
+  .go .button{text-align:center;padding:1.1rem .8rem}
+  .go .button:first-child{grid-column:1/-1}
+
+  /* The desktop as a close-up, with the words right under it. */
+  .speed{padding-top:0}
+  .sync{margin:1.8rem calc(var(--pad)*-1) 0;gap:0}
+  .screen{border-radius:0;box-shadow:none}
+  .screen.close{aspect-ratio:5/4;position:relative}
+  .close video{position:absolute;left:0;top:0;max-width:none;transform-origin:0 0;transition:transform .6s cubic-bezier(.35,.1,.2,1)}
+  .words{border-radius:0;padding:1rem var(--pad) 1.2rem}
+  .words h3{font-size:.95rem}
+  #stream{margin-top:.5rem;min-height:0;height:8.75em;display:flex;flex-direction:column;justify-content:flex-end;overflow:hidden}
+  #stream>span{display:block;flex:none}
+
+  .points .big{font-size:1.45rem;line-height:2.1;margin-top:1.2rem}
+  .points .note{margin-top:1.4rem}
+  .asks-body,.asked,.board,.cols{margin-top:1.5rem;gap:2.2rem}
+  .letter .body{min-height:0}
+  .lines li{font-size:.95rem}
+  .lines button{padding:.95rem 0}
+  .group li>button{grid-template-columns:1fr;padding:.8rem .9rem;min-height:3.9rem;align-content:center}
+  .group li>button span{font-size:.98rem;opacity:.8}
+  .group code{font-size:1rem}
+  .term .line{font-size:.98rem;gap:.6rem}
+  .term .out{font-size:.84rem}
+  .term .row{grid-template-columns:2.4rem 6rem 1fr;gap:0 .5rem;padding:.12rem 0}
+  .term button,.cmd button{min-height:2.75rem;padding:0 1rem}
+
+  /* Swipe through the hills. They have the shape of the phone's own wallpaper. */
+  .swatches{margin:1.6rem calc(var(--pad)*-1) 0;padding:.6rem var(--pad);display:flex;gap:.9rem;overflow-x:auto;scroll-snap-type:x proximity;scroll-padding:0 var(--pad);scrollbar-width:none;overscroll-behavior-x:contain}
+  .swatches::-webkit-scrollbar{display:none}
+  .swatches button{flex:0 0 8.4rem;scroll-snap-align:start}
+  .swatches canvas{height:14.5rem}
+  .save{margin-top:1.4rem;gap:.9rem}
+  .save .button{width:100%;padding:1.15rem .8rem}
+  .files a{display:inline-block;padding:.55rem .1rem}
+  .film video{width:calc(100% + 2*var(--pad));max-width:none;margin:0 calc(var(--pad)*-1);border-radius:0}
+
+  .handoff{margin-top:1.4rem;padding:1.2rem;border-radius:.9rem;background:color-mix(in srgb,var(--ink) 8%,transparent)}
+  .handoff p{font-weight:640;font-size:1.16rem;line-height:1.35}
+  .handoff .button{margin-top:.9rem;width:100%;padding:1.15rem .8rem}
+  .cmd{display:flex;flex-direction:column}
+  .cmd pre{padding:1rem 1.1rem .6rem;font-size:.9rem;white-space:pre-wrap;overflow-wrap:anywhere}
+  .cmd button{position:static;margin:0 .5rem .5rem}
+  .keys pre{min-height:0}
+  .tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-inline:calc(var(--pad)*-1);padding-inline:var(--pad)}
+  .tabs::-webkit-scrollbar{display:none}
+  .tabs button{flex:none;min-height:2.75rem;padding:0 1rem}
+  table,tbody,tr,th,td{display:block;width:auto}
+  tr{border-bottom:1px solid color-mix(in srgb,var(--ink) 18%,transparent);padding:.75rem 0}
+  th,td{border:0;padding:0}
+  footer{padding-bottom:7rem;gap:.6rem}
+  footer p:last-child{gap:0 1.5rem}
+  footer p:last-child a{padding:.75rem 0}
+
+  /* Where the thumb is, and off the text. */
+  #swoop{bottom:calc(max(.8rem,env(safe-area-inset-bottom)) + var(--keys,0px))}
+  #swoop:not(.open):not(.busy):not(.needs):not(.answered){left:auto;right:max(.8rem,env(safe-area-inset-right));translate:none;width:auto}
+  .tries{flex-wrap:nowrap;justify-content:flex-start;width:100vw;max-width:none;overflow-x:auto;padding:0 .8rem;scrollbar-width:none}
+  .tries::-webkit-scrollbar{display:none}
+  .tries button{flex:none;min-height:2.75rem}
+  .card .pick button{min-height:2.9rem;flex:1}
+  .bar button{width:2.9rem;height:2.9rem}
+}
+/* A phone on its side. */
+@media (max-height:560px) and (pointer:coarse){
+  #swoop:not(.open):not(.busy):not(.needs):not(.answered){left:auto;right:max(.8rem,env(safe-area-inset-right));translate:none;width:auto}
+  .hero{padding-bottom:4rem}
+  .term{position:static}
+}
+/* No Enter or Esc to press there, and nothing stays "hovered". */
+@media (pointer:coarse){.card .pick span{display:none}.cmd button,.term button,.tabs button,.tries button{min-height:2.75rem}}
+@media (max-height:730px) and (max-width:860px){.tries{display:none!important}.hero{padding-top:7svh}}
 @media (scripting:none){#swoop,.swatches,#save,.keys .cmd,.keys h3:first-child,.words{display:none}.sync{grid-template-columns:1fr}}
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}

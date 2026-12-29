@@ -116,10 +116,11 @@ def steer_cancel(new):
     assert s.wait(lambda: s.history()); assert s.pad()["text"] == "a" * 300, len(s.pad()["text"])
 def stop_now(new):
     s = new([{"text": "type " + "a" * 3000}], gap=4)
-    sp.Popen([B + "swoop", "do", "write a lot"], env=s.env, stdout=sp.DEVNULL); assert s.wait(lambda: len(s.pad()["text"]) > 40)
+    p = sp.Popen([B + "swoop", "do", "write a lot"], env=s.env, stdout=sp.DEVNULL); assert s.wait(lambda: len(s.pad()["text"]) > 40)
     t = time.time(); s.cmd("stop"); assert s.wait(lambda: s.history()); dt = time.time() - t
     n = len(s.pad()["text"]); time.sleep(0.4); assert len(s.pad()["text"]) == n, "typing went on"
     assert s.wait(lambda: any(l.get("cancelled") for l in s.log()), 2), "request was not cancelled"
+    assert p.wait(5) == 1, "a stopped task counts as done, so `swoop do ... && something` would go on"
     return f"stopped in {dt*1000:.0f} ms and cancelled the request"
 def wav(path):
     r = 16000; v = []

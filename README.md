@@ -178,8 +178,12 @@ gnome-extensions enable swoop@inpriv.xyz
 | `swoop voice` | listens; a pause ends your sentence |
 | `swoop stop` | stops right now |
 | `swoop do open my downloads folder` | runs a task and follows it in the terminal |
+| `swoop do --here …` | the same without the bar; it asks for your OK in the terminal |
+| `swoop yes`, `swoop no` | answers when it asks for your OK |
 | `swoop last` | shows what it did recently |
 | `swoop update` | installs the newest version |
+
+[The website](https://swoop.inpriv.xyz/#commands) shows every command and what it prints.
 
 **In the bar,** just start typing. Enter starts the task, Esc or the × closes the bar.
 

@@ -163,16 +163,22 @@ fn show(v: &serde_json::Value, start: Instant) -> Option<Result<()>> {
         }
         "ask" => {
             println!("{at}  {}", paint("33", &t("text")));
-            return Some(Ok(()));
+            unfinished();
         }
         "stopped" => {
             println!("{at}  Stopped");
-            return Some(Ok(()));
+            unfinished();
         }
         "error" => return Some(Err(anyhow::anyhow!("{}", t("text")))),
         _ => {}
     }
     None
+}
+
+/// The task did not get done, so in `swoop do ... && something` the rest must not run.
+fn unfinished() -> ! {
+    let _ = std::io::stdout().flush();
+    std::process::exit(1)
 }
 
 fn follow(task: &str) -> Result<()> {
