@@ -14,7 +14,7 @@
   <a href="#what-keeps-it-safe">Safety</a> &nbsp;&nbsp;
   <a href="#settings-and-themes">Settings</a> &nbsp;&nbsp;
   <a href="#how-it-works">How it works</a> &nbsp;&nbsp;
-  <a href="docs/film.mp4">Watch the film</a>
+  <a href="https://cdn.jsdelivr.net/gh/Inpriv/swoop@main/docs/film.mp4">Watch the film</a>
 </p>
 
 ![Swoop is asked for the cheapest train to Lisbon on Friday. It fills in the form, searches, sorts by price, marks the answer and says which train to take.](docs/demo.gif)
@@ -42,19 +42,19 @@ machine without a graphics card. Your model's reply time comes on top, and
 
 ## Install
 
-**From the package** (Arch, x86_64): download it from
-[Releases](https://github.com/Inpriv/swoop/releases), then
-
-```sh
-sudo pacman -U swoop-*-x86_64.pkg.tar.zst
-```
-
 **From source:**
 
 ```sh
 git clone https://github.com/Inpriv/swoop
 cd swoop/packaging
 makepkg -si
+```
+
+**From a ready-made package** (x86_64), when there is one under
+[Releases](https://github.com/Inpriv/swoop/releases):
+
+```sh
+sudo pacman -U swoop-*-x86_64.pkg.tar.zst
 ```
 
 Then set it up:
@@ -246,15 +246,7 @@ Start with `swoop doctor`. After that:
 
 ## How it works
 
-```mermaid
-flowchart LR
-    A[Look at the screen] --> B[Model starts writing]
-    B -- each finished line --> C[Click, type, scroll]
-    C --> D[Watch until it settles]
-    D --> A
-    C -. risky step .-> E[Ask you first]
-    E -. allowed .-> C
-```
+![Look at the screen, the model starts writing, each finished line is a click, some typing or a scroll, watch until it settles, look again. Before a risky step it asks you first.](docs/loop.svg)
 
 | Folder | What's inside |
 |---|---|
