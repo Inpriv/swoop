@@ -31,6 +31,7 @@ pub struct X11 {
     root: u32,
     /// The window that had focus before we took it.
     previous: Cell<u32>,
+    gnome: bool,
 }
 
 thread_local! {
@@ -46,7 +47,7 @@ pub fn shell() -> std::rc::Rc<Shell> {
                 } else {
                     let (conn, n) = x11rb::connect(None).expect("an X11 connection");
                     let root = conn.setup().roots[n].root;
-                    Shell::X11(X11 { conn, root, previous: Cell::new(0) })
+                    Shell::X11(X11 { conn, root, previous: Cell::new(0), gnome: swoop_core::desktop::detect() == "gnome" })
                 })
             })
             .clone()
@@ -178,7 +179,8 @@ pub fn shape(w: &gtk::Window, parts: &[cairo::RectangleInt], outline_too: bool) 
 pub fn position_overlay(w: &gtk::Window, m: &gdk::Monitor) {
     if let Shell::X11(s) = &*shell() {
         let g = m.geometry();
-        w.set_default_size(g.width(), g.height());
+        // Without a window manager GTK would make it only as big as what is in it.
+        w.set_size_request(g.width(), g.height());
         if let Some(id) = xid(w) {
             let k = w.scale_factor();
             let c = xproto::ConfigureWindowAux::new().x(g.x() * k).y(g.y() * k).stack_mode(xproto::StackMode::ABOVE);
@@ -205,9 +207,11 @@ pub fn keyboard(w: &gtk::Window, grab: bool) {
                     s.previous.set(current);
                 }
                 let _ = s.conn.set_input_focus(xproto::InputFocus::PARENT, id, x11rb::CURRENT_TIME);
-            } else if s.previous.get() != 0 {
+            } else if s.previous.get() != 0 || s.gnome && current == id {
                 let p = s.previous.replace(0);
-                let to = if p > 1 { p } else { s.root };
+                // X11 doesn't know GNOME's other windows. When the root window gets
+                // focus, GNOME gives it back to the window that was in use.
+                let to = if p > 1 && !s.gnome { p } else { s.root };
                 let _ = s.conn.set_input_focus(xproto::InputFocus::PARENT, to, x11rb::CURRENT_TIME);
             }
             let _ = s.conn.sync();

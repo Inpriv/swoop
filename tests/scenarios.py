@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """End-to-end checks against a live compositor. Needs the session env (env.sh)."""
 import json, os, re, subprocess as sp, sys, tempfile, time
+import gnome_permission
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PY = os.environ.get("SWOOP_PYTHON", "/usr/bin/python3")  # needs PyGObject
 BIN = os.environ.get("SWOOP_BIN", os.path.join(ROOT, "target/release/swoop"))
@@ -12,7 +13,7 @@ def run(script, task="test", stdin="", pad=True, cfg="", timeout=40, ttft=20, ga
     global PORT
     PORT += 1
     d = tempfile.mkdtemp(); f = d + "/script.json"; json.dump(script, open(f, "w"))
-    os.makedirs(d + "/swoop"); open(d + "/swoop/config.toml", "w").write(f'{cfg}\n[api]\nbase_url = "http://127.0.0.1:{PORT}/api/v1"\n')
+    os.makedirs(d + "/swoop"); gnome_permission.lend(d); open(d + "/swoop/config.toml", "w").write(f'{cfg}\n[api]\nbase_url = "http://127.0.0.1:{PORT}/api/v1"\n')
     srv = sp.Popen([sys.executable, ROOT + "/tests/fake_openrouter.py", str(PORT), "--script", f, "--ttft", str(ttft), "--gap", str(gap), "--log", d + "/log"])
     p = sp.Popen([PY, ROOT + "/tests/pad.py", d + "/pad", title], stderr=sp.DEVNULL) if pad else None
     time.sleep(1.6 if pad else 0.5)
@@ -24,6 +25,7 @@ def run(script, task="test", stdin="", pad=True, cfg="", timeout=40, ttft=20, ga
     except sp.TimeoutExpired: c.kill(); out = "TIMEOUT\n" + (c.communicate()[0] or "")
     dt = time.time() - t; time.sleep(float(os.environ.get('SETTLE', 0.15)))
     got = json.load(open(d + "/pad")) if pad else None
+    gnome_permission.take_back(d)
     for x in (p, srv):
         if x: x.kill(); x.wait()
     return out, got, [json.loads(l) for l in open(d + "/log")], dt

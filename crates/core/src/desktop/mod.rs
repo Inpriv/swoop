@@ -1,6 +1,7 @@
-//! Seeing and driving the desktop. Three backends, all in-process: spawning
+//! Seeing and driving the desktop. Four backends, all in-process: spawning
 //! grim/ydotool for every step would cost more than the step itself.
 
+mod gnome;
 mod kwin;
 mod wayland;
 mod wlr;
@@ -8,7 +9,7 @@ mod x11;
 
 use crate::actions::Button;
 use crate::image::Frame;
-use anyhow::{anyhow, bail, Result};
+use anyhow::{bail, Result};
 
 #[derive(Debug, Clone, Default)]
 pub struct Screen {
@@ -37,6 +38,11 @@ pub trait Desktop: Send {
         Ok(())
     }
     fn type_char(&mut self, c: char) -> Result<()>;
+    /// Enters the start of `s` in one go where typing it key by key would not
+    /// work, and returns how many characters that covered.
+    fn type_run(&mut self, _s: &str) -> Result<usize> {
+        Ok(0)
+    }
     /// Returns once the desktop has processed everything sent so far. Without
     /// it, a key release can be lost when we disconnect, and the key repeats.
     fn sync(&mut self) -> Result<()>;
@@ -44,6 +50,17 @@ pub trait Desktop: Send {
     fn pointer_pos(&mut self) -> Option<(f64, f64)> {
         None
     }
+    /// How long the desktop lately took from one picture to the next while things
+    /// moved. Zero where a screenshot is always up to date.
+    fn pace(&self) -> std::time::Duration {
+        std::time::Duration::ZERO
+    }
+    /// What to tell the user when the desktop is about to ask them something.
+    fn will_ask(&self) -> Option<&'static str> {
+        None
+    }
+    /// The task is over. Lets go of anything that should not stay open.
+    fn rest(&mut self) {}
 }
 
 pub fn detect() -> &'static str {
@@ -52,6 +69,8 @@ pub fn detect() -> &'static str {
         let d = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default().to_lowercase();
         if d.contains("kde") {
             "kwin"
+        } else if d.contains("gnome") {
+            "gnome"
         } else {
             "wlroots"
         }
@@ -71,26 +90,30 @@ pub fn connect(backend: &str) -> Result<Box<dyn Desktop>> {
             // Plasma without XDG_CURRENT_DESKTOP, for example inside a bare session.
             Err(e) if auto => match kwin::Kwin::connect() {
                 Ok(d) => Ok(Box::new(d)),
-                Err(_) => Err(explain(e)),
+                Err(_) => Err(e),
             },
             Err(e) => Err(e),
         },
         "kwin" => Ok(Box::new(kwin::Kwin::connect()?)),
+        "gnome" => Ok(Box::new(gnome::Gnome::connect()?)),
         "x11" => Ok(Box::new(x11::X11::connect()?)),
         "none" => bail!("no graphical session found (WAYLAND_DISPLAY and DISPLAY are both unset)"),
-        other => bail!("unknown backend \"{other}\"; use wlroots, kwin or x11"),
+        other => bail!("unknown backend \"{other}\"; use wlroots, kwin, gnome or x11"),
     }
 }
 
-fn explain(e: anyhow::Error) -> anyhow::Error {
-    let d = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
-    if d.to_lowercase().contains("gnome") {
-        return anyhow!(
-            "GNOME on Wayland does not offer the screen and input protocols Swoop uses. \
-             Hyprland, Sway, niri, KDE Plasma and X11 sessions work."
-        );
+/// Call this before a program with X11 windows ends. GNOME hands every X11 window the
+/// clipboard when it changes, and before version 51 the whole desktop crashes if one
+/// disappears right then. So this waits until GNOME has nothing left to do for us.
+pub fn before_leaving() {
+    if detect() == "gnome" {
+        gnome::finish_up(std::time::Duration::from_secs(12));
     }
-    e
+}
+
+/// Which GNOME monitor a point is on.
+pub(crate) fn gnome_screen_at(bus: &zbus::blocking::Connection, x: f64, y: f64) -> Option<String> {
+    gnome::screen_at(bus, x, y)
 }
 
 pub(crate) fn now_ms() -> u32 {

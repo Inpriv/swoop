@@ -25,6 +25,12 @@ fn main() -> glib::ExitCode {
         println!("swoopd {}. Runs in the background; control it with `swoop`.", swoop_core::VERSION);
         return if matches!(a.as_str(), "-V" | "--version" | "-h" | "--help") { glib::ExitCode::SUCCESS } else { glib::ExitCode::FAILURE };
     }
+    // GNOME lets only X11 windows float above the others, so be one there.
+    let set = |k| std::env::var_os(k).is_some_and(|v| !v.is_empty());
+    if swoop_core::desktop::detect() == "gnome" && set("DISPLAY") && !set("GDK_BACKEND") {
+        std::env::set_var("GDK_BACKEND", "x11");
+        std::env::set_var("SWOOP_SET_BACKEND", "1");
+    }
     // The bar is small and mostly still. Drawing it on the CPU starts faster and
     // uses far less memory than waking up a GPU pipeline for it. (On X11 this
     // renderer loses a few shadow pixels, so GTK chooses there.)
@@ -39,8 +45,8 @@ fn main() -> glib::ExitCode {
     }
     if !place::supported() {
         eprintln!(
-            "swoopd: this desktop has no layer-shell, so nothing can float above other windows. \
-             Hyprland, Sway, niri, KDE Plasma and X11 sessions work."
+            "swoopd: nothing can float above other windows here. Hyprland, Sway, niri, KDE Plasma and X11 \
+             sessions work, and so does GNOME with Xwayland (xorg-xwayland) installed."
         );
         return glib::ExitCode::FAILURE;
     }
@@ -74,6 +80,6 @@ fn main() -> glib::ExitCode {
     let hold = app.hold();
     let code = app.run_with_args::<&str>(&[]);
     drop(hold);
-    let _ = std::fs::remove_file(ipc::socket_path());
+    ipc::close();
     code
 }

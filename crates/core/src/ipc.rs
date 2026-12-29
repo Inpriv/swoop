@@ -25,6 +25,15 @@ pub enum Command {
     Quit,
 }
 
+/// Stops new commands from reaching us. Only the first call counts, because after
+/// that the socket may belong to the next swoopd.
+pub fn close() {
+    static DONE: std::sync::Once = std::sync::Once::new();
+    DONE.call_once(|| {
+        let _ = std::fs::remove_file(socket_path());
+    });
+}
+
 pub fn socket_path() -> PathBuf {
     if let Some(p) = std::env::var_os("SWOOP_SOCKET") {
         return p.into();

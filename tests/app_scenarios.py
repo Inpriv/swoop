@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Checks of the whole app (bar, pointer, engine) on a live Sway session."""
 import json, os, subprocess as sp, sys, tempfile, time, wave, struct, math
+import gnome_permission
+GNOME = gnome_permission.ON  # there, gnome_tool.py stands in for wtype and grim
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PY = os.environ.get("SWOOP_PYTHON", "/usr/bin/python3")  # needs PyGObject
 B = os.environ.get("SWOOP_BINDIR", ROOT + "/target/release") + "/"
@@ -16,13 +18,21 @@ class S:
         s.env = {**os.environ, "XDG_CONFIG_HOME": s.d, "XDG_STATE_HOME": s.d, "SWOOP_SOCKET": s.d + "/sock", "FAKE_SPEECH": speech}
         s.env.pop("OPENROUTER_API_KEY"); 
         if key: open(s.d + "/swoop/key", "w").write(key)
+        gnome_permission.lend(s.d)
         s.srv = sp.Popen([sys.executable, ROOT + "/tests/fake_openrouter.py", str(PORT), "--ttft", str(ttft), "--gap", str(gap), "--log", s.d + "/log"] + (["--script", s.d + "/script"] if script is not None else []), env=s.env)
         s.p = sp.Popen([PY, ROOT + "/tests/pad.py", s.d + "/pad"], stderr=sp.DEVNULL) if pad else None
         time.sleep(1.6)
         s.app = sp.Popen([B + "swoopd"], env=s.env); time.sleep(0.4)
-        sp.run(["wtype", "-k", "Shift_L"])  # wtype loses its very first key in a new session
+        if not GNOME: sp.run(["wtype", "-k", "Shift_L"])  # wtype loses its very first key in a new session
     def cmd(s, *a): return sp.run([B + "swoop", *a], env=s.env, capture_output=True, text=True, timeout=30)
-    def type(s, *a): sp.run(["wtype", "-s", "150", *a], check=True); time.sleep(0.05)
+    def type(s, *a):
+        if GNOME:
+            time.sleep(0.15); a = list(a)
+            while a:
+                x = a.pop(0)
+                sp.run([PY, ROOT + "/tests/gnome_tool.py", *(["key", {"Return": "28", "Escape": "1"}[a.pop(0)]] if x == "-k" else ["type", x])], check=True)
+        else: sp.run(["wtype", "-s", "150", *a], check=True)
+        time.sleep(0.05)
     def pad(s): return json.load(open(s.d + "/pad"))
     def log(s): return [json.loads(l) for l in open(s.d + "/log")]
     def history(s):
@@ -36,9 +46,13 @@ class S:
             except Exception: pass
             time.sleep(0.03)
         return False
-    def shot(s, name): sp.run(["grim", f"/tmp/{name}.png"])
+    def shot(s, name): sp.run([PY, ROOT + "/tests/gnome_tool.py", "shot", f"/tmp/{name}.png"] if GNOME else ["grim", f"/tmp/{name}.png"], stdout=sp.DEVNULL)
     def close(s):
         s.cmd("quit"); time.sleep(0.1)
+        if GNOME:  # before version 51 it can crash when a program is killed at the wrong moment
+            try: s.app.wait(15)
+            except sp.TimeoutExpired: print("      (swoopd did not quit in time)")
+        gnome_permission.take_back(s.d)
         for x in (s.app, s.p, s.srv):
             if x: x.kill(); x.wait()
 

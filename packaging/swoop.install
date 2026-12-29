@@ -7,9 +7,24 @@ post_install() {
     swoop doctor    check that everything works
 
   Then bind `swoop` and `swoop voice` to keys. Examples for Hyprland, Sway,
-  niri and KDE are in /usr/share/doc/swoop/README.md
+  niri, KDE and GNOME are in /usr/share/doc/swoop/README.md
+
+  On GNOME, log out and in once, then turn on Swoop's extension:
+
+    gnome-extensions enable swoop@inpriv.xyz
 
   Replug your mouse or reboot once, so Swoop can notice when you take over.
 
 M
+}
+
+post_upgrade() {
+  if [ "$(vercmp "$2" 0.3.0)" -lt 0 ]; then
+    cat <<'M'
+
+  Swoop now works on GNOME. Log out and in once, then run
+  gnome-extensions enable swoop@inpriv.xyz
+
+M
+  fi
 }

@@ -97,11 +97,12 @@ impl Pointer {
         let g = m.geometry();
         self.st.size.set((g.width() as f64, g.height() as f64));
         place::on_monitor(&self.window, m);
+        place::position_overlay(&self.window, m);
         if !self.window.is_visible() {
             self.arrow.set_visible(false);
             self.window.set_visible(true);
+            place::position_overlay(&self.window, m);
         }
-        place::position_overlay(&self.window, m);
     }
 
     pub fn hide(&self) {

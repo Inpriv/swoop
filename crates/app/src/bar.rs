@@ -56,6 +56,8 @@ pub struct Bar {
     began: Cell<Option<Instant>>,
     asked: Cell<Option<Instant>>,
     ticking: Cell<bool>,
+    /// The engine has stopped typing, so the bar may take the keyboard.
+    held: Cell<bool>,
     hide_at: RefCell<Option<glib::SourceId>>,
     listener: RefCell<Option<Listener>>,
     followers: RefCell<Vec<UnixStream>>,
@@ -177,6 +179,7 @@ impl Bar {
             began: Cell::new(None),
             asked: Cell::new(None),
             ticking: Cell::new(false),
+            held: Cell::new(false),
             hide_at: RefCell::new(None),
             listener: RefCell::new(None),
             followers: RefCell::new(vec![]),
@@ -303,8 +306,13 @@ impl Bar {
             }
             Command::Quit => {
                 self.send(Cmd::Shutdown);
+                swoop_core::ipc::close();
+                self.set(Hidden);
                 if let Some(app) = self.window.application() {
-                    app.quit();
+                    glib::idle_add_local_once(move || {
+                        swoop_core::desktop::before_leaving();
+                        app.quit();
+                    });
                 }
             }
             Command::Ping => {}
@@ -320,6 +328,7 @@ impl Bar {
             Ui::Started { output, .. } => {
                 *self.monitor.borrow_mut() = place::monitor(&output);
                 self.began.set(Some(Instant::now()));
+                self.drop_card();
                 self.status.set_text("Looking");
                 self.set(State::Working);
                 if gdk::Display::default().is_some_and(|d| d.is_composited()) {
@@ -344,7 +353,7 @@ impl Bar {
             }
             Ui::Cursor { x, y, kind } => {
                 self.pointer.go(x, y, &kind);
-                self.engine.overlay.lock().unwrap().pointer = self.pointer.covers();
+                self.engine.overlay.lock().unwrap().set_pointer(self.pointer.covers());
                 // The bar sits low and centred, so most targets are up and to a side.
                 let from = if self.top.get() { 0.05 } else { 0.95 };
                 self.eye.look((x - 0.5) * 2.2, (y - from) * 1.4);
@@ -360,12 +369,13 @@ impl Bar {
             }
             Ui::Aside => {
                 self.pointer.aside();
-                self.engine.overlay.lock().unwrap().pointer.clear();
+                self.engine.overlay.lock().unwrap().set_pointer(vec![]);
             }
             Ui::Dodge => {
                 self.top.set(!self.top.get());
                 self.place();
             }
+            Ui::Held => self.steer_ready(),
             Ui::Paused => {
                 self.status.set_text("You have the mouse");
                 self.eye.mood(Mood::Paused);
@@ -770,7 +780,12 @@ impl Bar {
             self.eye.look(0.0, 0.0);
         }
         if s == Steering && before != Steering {
+            // Take the keyboard only once the engine has stopped typing, or its
+            // last letters would land in the bar.
+            self.held.set(false);
             self.send(Cmd::Hold(true));
+            let me = self.clone();
+            glib::timeout_add_local_once(Duration::from_millis(250), move || me.steer_ready());
         }
         if s == Working && before != Working {
             self.tick();
@@ -785,7 +800,7 @@ impl Bar {
             self.top.set(false);
             let mut o = self.engine.overlay.lock().unwrap();
             o.bar = None;
-            o.pointer.clear();
+            o.set_pointer(vec![]);
             o.marks.clear();
             return;
         }
@@ -796,7 +811,7 @@ impl Bar {
         if !self.window.is_visible() {
             self.window.set_visible(true);
         }
-        let keys = matches!(s, Input | Key | Steering | Confirming | Listening { working: false });
+        let keys = matches!(s, Input | Key | Confirming | Listening { working: false }) || s == Steering && self.held.get();
         place::keyboard(&self.window, keys);
         if typing && s != Resting {
             self.entry.grab_focus();
@@ -806,6 +821,13 @@ impl Bar {
             self.window.queue_resize();
         }
         self.place_soon();
+    }
+
+    fn steer_ready(self: &Rc<Self>) {
+        if self.state.get() == State::Steering && !self.held.replace(true) {
+            place::keyboard(&self.window, true);
+            self.entry.grab_focus();
+        }
     }
 
     fn tick(self: &Rc<Self>) {

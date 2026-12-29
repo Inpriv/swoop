@@ -39,8 +39,9 @@ Most of the wait in a computer-use agent is the model. Swoop tries to waste none
 
 Swoop's own share is about **0.11 s per step**, or 0.16 s with the bar on screen.
 That is from one click to the next, measured at 1080p on a two-core virtual
-machine without a graphics card. Your model's reply time comes on top, and
-`swoop bench` measures that on your connection.
+machine without a graphics card. On GNOME it was 0.35 s on that machine, because
+GNOME passes the screen on more slowly without a graphics card. Your model's reply
+time comes on top, and `swoop bench` measures that on your connection.
 
 ## Install
 
@@ -123,10 +124,40 @@ System Settings, Keyboard, Shortcuts, Add New, Command.
 
 </details>
 
+<details>
+<summary><b>GNOME</b></summary>
+
+Settings, Keyboard, View and Customize Shortcuts, Custom Shortcuts. Add one with the
+command `swoop`, and more for `swoop voice` and `swoop stop` if you like. GNOME uses
+Super+Space to switch keyboard layouts, so Super+Enter is a good choice.
+
+</details>
+
 Swoop starts itself on first use. To have it ready from login, run
 `systemctl --user enable --now swoop` if your session starts
 `graphical-session.target` (Plasma, or Hyprland and Sway through uwsm). Otherwise
 start `swoopd` from your compositor's config.
+
+### On GNOME
+
+**GNOME asks before Swoop may see and use your screen.** The first time, it opens a
+window called Remote Desktop. It says "An app", and that is Swoop. Turn on **Allow
+Remote Interaction**, then press **Share**. With more than one monitor, click each
+one that Swoop may use first. GNOME remembers your answer and asks again only when
+you connect a different set of monitors.
+
+While Swoop works, GNOME shows its orange screen sharing sign in the top bar. Click
+it to stop Swoop on the spot.
+
+**There is a small GNOME extension, and you should turn it on.** GNOME tells apps
+nothing about your other windows. With the extension Swoop can switch to a window by
+name, knows which monitor you are on, and asks before Enter sends a message in a chat
+app. It answers only to Swoop. The package installs it. Log out and in once, then
+run:
+
+```sh
+gnome-extensions enable swoop@inpriv.xyz
+```
 
 ## Use it
 
@@ -182,11 +213,11 @@ Two things to know before you use it:
 | Desktop | Status |
 |---|---|
 | Sway | Full test suite passes |
+| GNOME on Wayland | Full test suite passes on GNOME 46. On GNOME 51 from Arch it works too, so far only tried in an emulator |
 | X11 | Engine tests pass on Openbox, the bar and marks checked by eye |
 | KDE Plasma 5.27 on Wayland | Tests pass, except that it can't type accented letters |
 | KDE Plasma 6 on Wayland | Written for it, not tried yet |
 | Hyprland, niri, river, Wayfire, labwc | Same protocols as Sway, not tried yet |
-| GNOME on Wayland | Not supported. It doesn't offer the protocols Swoop needs |
 
 > [!NOTE]
 > **Swoop is new.** All testing so far used a stand-in for OpenRouter that reads the
@@ -259,7 +290,9 @@ Start with `swoop doctor`. After that:
 - **Hyprland refuses screenshots.** With `ecosystem.enforce_permissions` on, allow
   `/usr/bin/swoopd` to capture the screen.
 - **You have more than one monitor.** Swoop works on the focused one. Set `output`
-  to pin it.
+  to pin it. GNOME needs its extension for this, otherwise Swoop uses the main one.
+- **GNOME should ask for permission again.** Delete
+  `~/.local/state/swoop/gnome-permission`.
 
 ## How it works
 
@@ -270,7 +303,7 @@ Start with `swoop doctor`. After that:
 | `crates/core` | the engine: capture, input, OpenRouter, the action language, safety checks |
 | `crates/app` | `swoopd`: the bar, the on-screen pointer and the marks, in GTK 4 |
 | `crates/cli` | the `swoop` command |
-| `packaging` | PKGBUILD, desktop files, systemd unit, udev rule |
+| `packaging` | PKGBUILD, desktop files, systemd unit, udev rule, GNOME extension |
 | `tests` | end-to-end tests that drive the real programs |
 | `wallpapers` | the five backgrounds and the script that draws them |
 
@@ -292,6 +325,15 @@ cargo test
 # End to end, on a headless Sway
 sh tests/sway-session.sh /tmp/s1 &
 . tests/env.sh /tmp/s1
+python3 tests/scenarios.py
+python3 tests/app_scenarios.py
+
+# The same on a headless GNOME, with the package installed, because the extension
+# answers only to the programs in /usr/bin. Also needs python-dbusmock
+sh tests/gnome-session.sh /tmp/g1 &
+. tests/env-gnome.sh /tmp/g1
+export SWOOP_BIN=/usr/bin/swoop SWOOP_BINDIR=/usr/bin
+sh tests/gnome_allow.sh
 python3 tests/scenarios.py
 python3 tests/app_scenarios.py
 ```

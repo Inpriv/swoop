@@ -24,6 +24,8 @@ pub enum Wm {
     Niri(PathBuf),
     X11(Box<x11::Ewmh>),
     Plasma(std::sync::Mutex<plasma::Plasma>),
+    /// Through our small extension; without it, GNOME keeps the list to itself.
+    Gnome(zbus::blocking::Connection),
     Unknown,
 }
 
@@ -99,6 +101,11 @@ impl Wm {
                 Err(e) => log::warn!("window list: {e:#}"),
             }
         }
+        if env("WAYLAND_DISPLAY").is_some() && env("XDG_CURRENT_DESKTOP").is_some_and(|d| d.to_lowercase().contains("gnome")) {
+            if let Ok(c) = zbus::blocking::Connection::session() {
+                return Self::Gnome(c);
+            }
+        }
         if env("WAYLAND_DISPLAY").is_none() && env("DISPLAY").is_some() {
             if let Ok(x) = x11::Ewmh::connect() {
                 return Self::X11(Box::new(x));
@@ -114,6 +121,13 @@ impl Wm {
             Self::Niri(_) => "niri",
             Self::X11(_) => "X11",
             Self::Plasma(_) => "KDE Plasma",
+            Self::Gnome(c) => {
+                if gnome_ask(c).is_ok() {
+                    "GNOME"
+                } else {
+                    "GNOME without its extension"
+                }
+            }
             Self::Unknown => "unknown",
         }
     }
@@ -127,6 +141,18 @@ impl Wm {
 
     fn try_windows(&self) -> Result<Vec<Window>> {
         match self {
+            Self::Gnome(c) => Ok(gnome_ask(c)?["windows"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|w| Window {
+                    id: st(&w["id"]),
+                    title: st(&w["title"]),
+                    app: st(&w["app"]),
+                    focused: w["focused"] == true,
+                    visible: w["visible"] == true,
+                })
+                .collect()),
             Self::Hyprland(p) => {
                 let clients: Value = serde_json::from_str(&hypr(p, "j/clients")?)?;
                 let mons: Value = serde_json::from_str(&hypr(p, "j/monitors")?)?;
@@ -202,6 +228,13 @@ impl Wm {
             }
             Self::X11(x) => x.focus(&w.id)?,
             Self::Plasma(p) => p.lock().unwrap().focus(&w.id)?,
+            Self::Gnome(c) => {
+                let id: u64 = w.id.parse().context("unexpected window id")?;
+                let r = c.call_method(Some(GNOME_NAME), GNOME_PATH, Some(GNOME_NAME), "Focus", &(id,))?;
+                if !r.body().deserialize::<bool>()? {
+                    bail!("that window has closed");
+                }
+            }
             Self::Unknown => bail!("switching windows by name is not supported on this desktop"),
         }
         Ok(())
@@ -220,6 +253,10 @@ impl Wm {
                 }
                 Self::Niri(p) => niri(p, json!("FocusedOutput"))?["FocusedOutput"]["name"].as_str().map(str::to_string),
                 Self::Plasma(p) => p.lock().unwrap().active_output(),
+                Self::Gnome(c) => {
+                    let (x, y) = pair(&gnome_ask(c)?["pointer"]).context("no pointer position")?;
+                    crate::desktop::gnome_screen_at(c, x, y)
+                }
                 _ => None,
             })
         })();
@@ -234,9 +271,22 @@ impl Wm {
                 Some((v["x"].as_f64()?, v["y"].as_f64()?))
             }
             Self::X11(x) => x.cursor(),
+            Self::Gnome(c) => pair(&gnome_ask(c).ok()?["pointer"]),
             _ => None,
         }
     }
+}
+
+const GNOME_NAME: &str = "io.github.swoop.Windows";
+const GNOME_PATH: &str = "/io/github/swoop/Windows";
+
+fn gnome_ask(c: &zbus::blocking::Connection) -> Result<Value> {
+    let r = c.call_method(Some(GNOME_NAME), GNOME_PATH, Some(GNOME_NAME), "List", &())?;
+    Ok(serde_json::from_str(&r.body().deserialize::<String>()?)?)
+}
+
+fn pair(v: &Value) -> Option<(f64, f64)> {
+    Some((v[0].as_f64()?, v[1].as_f64()?))
 }
 
 fn walk_i3(node: &Value, out: &mut Vec<Window>) {

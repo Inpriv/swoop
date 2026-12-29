@@ -58,6 +58,8 @@ pub enum Ui {
     Ask { text: String },
     Paused,
     Resumed,
+    /// Nothing more will be typed until the user has finished with the bar.
+    Held,
     /// Our pointer should get out of the picture for a moment.
     Aside,
     /// The bar is about to be in the way of a click.
@@ -78,6 +80,17 @@ pub struct Overlay {
     pub pointer: Vec<Rect>,
     /// Circles, boxes and labels we have drawn. Ignored in the same way.
     pub marks: Vec<Rect>,
+    /// Where our pointer was, and until when. A slow desktop shows that later.
+    past: Vec<(Instant, Rect)>,
+}
+
+impl Overlay {
+    pub fn set_pointer(&mut self, now: Vec<Rect>) {
+        let t = Instant::now();
+        self.past.retain(|(at, _)| t - *at < Duration::from_secs(1));
+        self.past.extend(self.pointer.drain(..).map(|r| (t, r)));
+        self.pointer = now;
+    }
 }
 
 pub struct Engine {
@@ -256,7 +269,12 @@ impl Worker {
     /// Runs one task. Returns text the user entered that should start another.
     fn run(&mut self, text: String) -> Option<String> {
         let start = Instant::now();
-        let client = match self.reload().and_then(|c| self.pick_screen().map(|_| c)) {
+        let client = match self.reload().and_then(|c| {
+            if let Some(text) = self.desktop()?.will_ask() {
+                (self.ui)(Ui::Message { text: text.into() });
+            }
+            self.pick_screen().map(|_| c)
+        }) {
             Ok(c) => c,
             Err(e) => {
                 self.desk = None;
@@ -294,6 +312,7 @@ impl Worker {
         self.release_all();
         if let Some((_, d)) = &mut self.desk {
             let _ = d.sync();
+            d.rest();
         }
         self.takeover.set_active(false);
         self.last_task = Some(Instant::now());
@@ -441,8 +460,11 @@ impl Worker {
     // ---- Seeing ----
 
     fn ignore(&self) -> Vec<Rect> {
+        let pace = self.desk.as_ref().map_or(Duration::ZERO, |d| d.1.pace());
+        let late = if pace.is_zero() { pace } else { pace * 3 + Duration::from_millis(60) };
         let o = self.overlay.lock().unwrap();
-        o.bar.iter().chain(&o.pointer).chain(&o.marks).copied().collect()
+        let past = o.past.iter().filter(|(at, _)| at.elapsed() < late).map(|(_, r)| r);
+        o.bar.iter().chain(&o.pointer).chain(&o.marks).chain(past).copied().collect()
     }
 
     /// Waits for the screen to stop changing, then prepares it for the model.
@@ -525,6 +547,10 @@ impl Worker {
         // With a video playing, the screen never calms down. Stop expecting it to.
         let max = if self.noisy && max == full { 220 } else { max };
         let ms = Duration::from_millis;
+        // On a machine that draws slowly, a short lull may only be the next frame
+        // still being made.
+        let pace = self.desk().pace().as_millis() as u64;
+        let (wait, calm) = (wait.max(pace * 3), calm.max(pace * 2));
         let start = Instant::now();
         let mut last = before.clone();
         let mut responded = false;
@@ -623,14 +649,29 @@ impl Worker {
 
     #[allow(clippy::too_many_arguments)]
     fn consume(&mut self, reply: &Reply, c: &mut Coords, coords: &dyn Fn(&str) -> Coords, names: &[String; 2], model: &mut usize, ttft: &mut Duration, provider: &mut String, parser: &mut Parser, t: &mut Task, turn: &mut Turn, exec: &mut Exec) -> Step {
+        let mut ahead = None;
         loop {
-            match self.next_event(reply)? {
+            let event = match ahead.take() {
+                Some(e) => e,
+                None => self.next_event(reply)?,
+            };
+            match event {
                 StreamEvent::Started { which, ttft: tt, provider: pr } => {
                     (*model, *ttft, *provider) = (which, tt, pr);
                     *c = coords(&names[which]);
                 }
                 StreamEvent::Thinking => {}
-                StreamEvent::Text(s) => {
+                StreamEvent::Text(mut s) => {
+                    // Whatever came in while we were busy, in one piece.
+                    while let Ok(next) = reply.rx.try_recv() {
+                        match next {
+                            StreamEvent::Text(more) => s.push_str(&more),
+                            other => {
+                                ahead = Some(other);
+                                break;
+                            }
+                        }
+                    }
                     for e in parser.feed(&s) {
                         self.execute(e, *c, t, turn, exec)?;
                     }
@@ -671,6 +712,8 @@ impl Worker {
             Cmd::Human => Err(Halt::Human),
             Cmd::Hold(true) => {
                 self.release_all();
+                let _ = self.desk().sync();
+                (self.ui)(Ui::Held);
                 let rx = self.rx.clone();
                 loop {
                     match rx.recv().unwrap_or(Cmd::Shutdown) {
@@ -1062,10 +1105,15 @@ impl Worker {
     fn type_text(&mut self, t: &mut Task, s: &str) -> Step {
         self.desk().prepare_text(s)?;
         let gap = Duration::from_micros(self.cfg.speed.type_delay_us);
-        for (i, ch) in s.chars().enumerate() {
-            if i % 16 == 15 {
-                self.interrupts()?;
+        let mut rest = s;
+        while let Some(ch) = rest.chars().next() {
+            self.interrupts()?;
+            let n = self.desk().type_run(rest)?;
+            if n > 0 {
+                rest = rest.char_indices().nth(n).map_or("", |(at, _)| &rest[at..]);
+                continue;
             }
+            rest = &rest[ch.len_utf8()..];
             if ch == '\n' {
                 self.desk().sync()?;
                 self.guard_enter(t)?;

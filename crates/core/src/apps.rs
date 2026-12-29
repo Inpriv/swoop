@@ -194,6 +194,9 @@ pub fn spawn(argv: &[String]) -> Result<()> {
         if std::env::var_os("SWOOP_SET_RENDERER").is_some() {
             c.env_remove("GSK_RENDERER").env_remove("SWOOP_SET_RENDERER");
         }
+        if std::env::var_os("SWOOP_SET_BACKEND").is_some() {
+            c.env_remove("GDK_BACKEND").env_remove("SWOOP_SET_BACKEND");
+        }
         // The key is ours, not something every app you open should see.
         c.env_remove("OPENROUTER_API_KEY");
         c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0);

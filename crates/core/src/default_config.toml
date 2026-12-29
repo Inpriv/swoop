@@ -36,7 +36,7 @@ yield_to_mouse = true         # pause when you move the mouse
 
 [screen]
 output = ""                   # e.g. "DP-1". Empty follows the focused monitor
-backend = ""                  # empty = detect. Or wlroots, kwin, x11
+backend = ""                  # empty = detect. Or wlroots, kwin, gnome, x11
 
 [voice]
 model = "openai/whisper-large-v3-turbo"

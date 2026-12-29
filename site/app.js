@@ -145,6 +145,7 @@ const KEYS = {
   'Sway and i3': 'bindsym $mod+space exec swoop\nbindsym $mod+Shift+space exec swoop voice\nbindsym $mod+Escape exec swoop stop',
   niri: 'Mod+Space { spawn "swoop"; }\nMod+Shift+Space { spawn "swoop" "voice"; }\nMod+Escape { spawn "swoop" "stop"; }',
   Plasma: 'System Settings, Keyboard, Shortcuts,\nAdd New, Command: swoop',
+  GNOME: 'Settings, Keyboard, View and Customize Shortcuts,\nCustom Shortcuts, Command: swoop',
 };
 const tabs = $('.tabs');
 Object.keys(KEYS).forEach((k, i) => {
@@ -265,7 +266,7 @@ const TRICKS = [
   [/send|mail|ana\b/, send],
   [/hypr/, desk('hyprland', 'It uses the same protocols as Sway, but nobody has tried it on Hyprland yet')],
   [/sway/, desk('sway', 'Yes. Every test passes on Sway')], [/niri|river|wayfire|labwc/, desk('hyprland', 'Same protocols as Sway, not tried yet')],
-  [/gnome/, desk('gnome', 'Not on Wayland. GNOME lacks the protocols Swoop needs')], [/kde|plasma/, desk('plasma5', 'Plasma 5.27 works, apart from accented letters. Plasma 6 is untried')],
+  [/gnome/, desk('gnome', 'Yes. All tests pass on GNOME 46. GNOME 51 works too, so far only tried in an emulator')], [/kde|plasma/, desk('plasma5', 'Plasma 5.27 works, apart from accented letters. Plasma 6 is untried')],
   [/x11|xorg|i3|openbox/, desk('x11', 'Yes, tested on Openbox')],
   [/^(what|who)('s| is| are)? (is )?(swoop|this|it|you)\W*$/, async h => { await h.find($('.wordmark'), 'Going up'); await h.mark($('.tag'), 'underline'); return 'A desktop agent for Arch Linux. You say it, Swoop does the clicking and typing'; }],
   [/how .*\bworks?\W*$/, async h => { await h.find($('.words'), 'Finding the demo', .3); await h.mark($('.words h3'), 'underline'); return 'The model writes short lines and Swoop runs each one right away. Watch both here'; }],

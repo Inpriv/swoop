@@ -294,6 +294,9 @@ fn doctor() -> Result<()> {
     match swoop_core::desktop::connect(&cfg.screen.backend) {
         Err(e) => line(Some(false), "Desktop", format!("{e:#}")),
         Ok(mut d) => {
+            if let Some(text) = d.will_ask() {
+                line(None, "Permission", text.into());
+            }
             let names: Vec<String> = d.screens().iter().map(|s| format!("{} {}x{}", s.name, s.w, s.h)).collect();
             line(Some(true), "Desktop", format!("{} input, {}", d.backend(), names.join(", ")));
             // The first capture sets up buffers; time the second.
@@ -322,6 +325,13 @@ fn doctor() -> Result<()> {
     let n = wm.windows().len();
     match wm.name() {
         "unknown" => line(None, "Windows", "no window list on this desktop; Swoop finds windows by looking".into()),
+        "GNOME without its extension" => line(
+            None,
+            "Windows",
+            "Swoop can't see which windows are open. It works, but can't ask before Enter sends a chat message. \
+             To fix that, log out and in once, then run `gnome-extensions enable swoop@inpriv.xyz`"
+                .into(),
+        ),
         w => line(Some(true), "Windows", format!("{n} open, through {w}")),
     }
     match swoop_core::takeover::source() {
