@@ -70,6 +70,17 @@ swoop bench     # measures speed and click accuracy on your connection
 
 Replug your mouse or reboot once. That lets Swoop notice when you take over.
 
+### Update it
+
+```sh
+swoop update
+```
+
+It looks up the newest version, asks once, installs it and restarts Swoop. If there is
+no ready-made package for that version, it builds one, which takes a few minutes the
+first time. What it built stays in `~/.cache/swoop` (about 1 GB), so the next update is
+quicker. You can delete that folder at any time. `swoop update --check` only looks.
+
 ### Bind it to a key
 
 <details>
@@ -168,6 +179,7 @@ gnome-extensions enable swoop@inpriv.xyz
 | `swoop stop` | stops right now |
 | `swoop do open my downloads folder` | runs a task and follows it in the terminal |
 | `swoop last` | shows what it did recently |
+| `swoop update` | installs the newest version |
 
 **In the bar,** just start typing. Enter starts the task, Esc or the × closes the bar.
 
@@ -335,7 +347,10 @@ sh tests/sway-session.sh /tmp/s1 &
 python3 tests/scenarios.py
 python3 tests/app_scenarios.py
 
-# The same on a headless GNOME, with the package installed, because the extension
+# Updating, against a stand-in for GitHub
+python3 tests/update.py
+
+# The desktop tests on a headless GNOME, with the package installed, because the extension
 # answers only to the programs in /usr/bin. Also needs python-dbusmock
 sh tests/gnome-session.sh /tmp/g1 &
 . tests/env-gnome.sh /tmp/g1

@@ -1,6 +1,8 @@
 //! `swoop`: the command you bind to keys, plus setup and diagnostics.
 //! Kept free of GTK so a key press reaches the running app in a millisecond.
 
+mod update;
+
 use anyhow::{bail, Result};
 use std::io::{BufRead, IsTerminal, Write};
 use std::process::{Command as Proc, Stdio};
@@ -27,6 +29,7 @@ Swoop drives your desktop with OpenRouter models.
   swoop bench [MODEL..] measure speed and click accuracy on your connection
   swoop last            show the most recent tasks
   swoop config          open the settings file
+  swoop update          install the newest version
   swoop quit            close the background app
 ";
 
@@ -75,6 +78,7 @@ fn run(args: &[String]) -> Result<()> {
             }
             Ok(())
         }
+        Some("update" | "upgrade") => update::run(rest),
         Some("-h" | "--help" | "help") => {
             print!("{HELP}");
             Ok(())
@@ -87,7 +91,7 @@ fn run(args: &[String]) -> Result<()> {
     }
 }
 
-fn paint(code: &str, s: &str) -> String {
+pub(crate) fn paint(code: &str, s: &str) -> String {
     if std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none() {
         format!("\x1b[{code}m{s}\x1b[0m")
     } else {
@@ -96,12 +100,12 @@ fn paint(code: &str, s: &str) -> String {
 }
 
 /// Starts the background app if needed and waits until it answers.
-fn ensure_running() -> Result<()> {
+pub(crate) fn ensure_running() -> Result<()> {
     if ipc::send(&Command::Ping).is_ok() {
         return Ok(());
     }
     // Prefer the binary next to this one, so a build tree works uninstalled.
-    let near = std::env::current_exe().ok().map(|p| p.with_file_name("swoopd")).filter(|p| p.exists());
+    let near = update::here().map(|p| p.with_file_name("swoopd")).filter(|p| p.exists());
     let bin = near.unwrap_or_else(|| "swoopd".into());
     use std::os::unix::process::CommandExt;
     let mut child = Proc::new(&bin)
@@ -277,6 +281,11 @@ fn doctor() -> Result<()> {
             Config::default()
         }
     };
+    match swoop_core::update::Source::new().latest(Duration::from_secs(4)) {
+        Ok(v) if swoop_core::update::newer(&v, swoop_core::VERSION) => line(None, "Version", format!("{}, and {v} is out. Run `swoop update`", swoop_core::VERSION)),
+        Ok(_) => line(Some(true), "Version", format!("{}, the newest", swoop_core::VERSION)),
+        Err(_) => line(Some(true), "Version", swoop_core::VERSION.into()),
+    }
     match config::api_key() {
         None => line(Some(false), "API key", "not set. Run `swoop key`".into()),
         Some(k) => {

@@ -13,6 +13,7 @@ pub mod learn;
 pub mod openrouter;
 pub mod prompt;
 pub mod takeover;
+pub mod update;
 pub mod voice;
 pub mod wm;
 

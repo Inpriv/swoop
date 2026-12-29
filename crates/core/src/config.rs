@@ -169,6 +169,9 @@ pub fn config_dir() -> PathBuf {
 pub fn state_dir() -> PathBuf {
     xdg("XDG_STATE_HOME", ".local/state").join("swoop")
 }
+pub fn cache_dir() -> PathBuf {
+    xdg("XDG_CACHE_HOME", ".cache").join("swoop")
+}
 pub fn config_path() -> PathBuf {
     config_dir().join("config.toml")
 }

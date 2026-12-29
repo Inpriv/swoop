@@ -1,6 +1,6 @@
 # Builds from the source tree this file sits in:  cd packaging && makepkg -si
 pkgname=swoop
-pkgver=0.3.1
+pkgver=0.3.2
 pkgrel=1
 pkgdesc='Fast desktop agent for Wayland and X11, driven by OpenRouter models'
 url='https://github.com/Inpriv/swoop'
