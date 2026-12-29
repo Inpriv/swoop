@@ -28,6 +28,8 @@ pub struct Models {
     pub smart_effort: String,
     /// Per-model coordinate convention: "norm" (0-1000) or "pixel".
     pub coords: std::collections::BTreeMap<String, String>,
+    /// Try out a model once before its first task.
+    pub check: bool,
 }
 
 impl Default for Models {
@@ -38,6 +40,7 @@ impl Default for Models {
             smart: "google/gemini-3.6-flash".into(),
             smart_effort: "low".into(),
             coords: Default::default(),
+            check: true,
         }
     }
 }

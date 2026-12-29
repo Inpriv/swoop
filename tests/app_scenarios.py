@@ -3,6 +3,10 @@
 import json, os, subprocess as sp, sys, tempfile, time, wave, struct, math
 import gnome_permission
 GNOME = gnome_permission.ON  # there, gnome_tool.py stands in for wtype and grim
+def quick(cfg):
+    """Leaves out the quick test of new models, unless a check is about that."""
+    if "check" in cfg: return cfg
+    return cfg.replace("[models]", "[models]\ncheck = false") if "[models]" in cfg else cfg + "\n[models]\ncheck = false"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PY = os.environ.get("SWOOP_PYTHON", "/usr/bin/python3")  # needs PyGObject
 B = os.environ.get("SWOOP_BINDIR", ROOT + "/target/release") + "/"
@@ -14,7 +18,7 @@ class S:
     def __init__(s, script, cfg="", ttft=350, gap=3, pad=True, key="sk-test", speech="click the target"):
         global PORT; PORT += 1
         s.d = tempfile.mkdtemp(); json.dump(script, open(s.d + "/script", "w")) if script is not None else None
-        os.makedirs(s.d + "/swoop"); open(s.d + "/swoop/config.toml", "w").write(f'{cfg}\n[api]\nbase_url = "http://127.0.0.1:{PORT}/api/v1"\n')
+        os.makedirs(s.d + "/swoop"); open(s.d + "/swoop/config.toml", "w").write(f'{quick(cfg)}\n[api]\nbase_url = "http://127.0.0.1:{PORT}/api/v1"\n')
         s.env = {**os.environ, "XDG_CONFIG_HOME": s.d, "XDG_STATE_HOME": s.d, "SWOOP_SOCKET": s.d + "/sock", "FAKE_SPEECH": speech}
         s.env.pop("OPENROUTER_API_KEY"); 
         if key: open(s.d + "/swoop/key", "w").write(key)
@@ -170,5 +174,5 @@ def idle_cost(new):
     return f"{(b-a)/3:.1f}% CPU hidden, {(d-c)/3:.1f}% open, {rss} MB"
 
 for k, v in list(globals().items()):
-    if callable(v) and k not in ("S", "check", "wav") and getattr(v, "__module__", "") == "__main__": check(k, v)
+    if callable(v) and k not in ("S", "check", "wav", "quick") and getattr(v, "__module__", "") == "__main__": check(k, v)
 print("\nall good" if not fails else f"\n{fails} failed"); sys.exit(bool(fails))

@@ -9,6 +9,7 @@ pub mod fit;
 pub mod image;
 pub mod ipc;
 pub mod keys;
+pub mod learn;
 pub mod openrouter;
 pub mod prompt;
 pub mod takeover;

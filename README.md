@@ -169,6 +169,8 @@ gnome-extensions enable swoop@inpriv.xyz
 | `swoop do open my downloads folder` | runs a task and follows it in the terminal |
 | `swoop last` | shows what it did recently |
 
+**In the bar,** just start typing. Enter starts the task, Esc or the × closes the bar.
+
 **Change your mind halfway.** Press your `swoop` key or click the bar and type a
 correction. It holds still while you type. With `swoop voice` it keeps working
 while you talk.
@@ -276,6 +278,10 @@ smart = "google/gemini-3.6-flash"            # steps in when fast gets stuck or 
 You can use any OpenRouter model that accepts images. Run `swoop bench` with a few names
 to see which is quickest and most accurate from where you are.
 
+Models write positions in different ways. The first time you use one, Swoop shows it
+four pictures of buttons to find out which way it uses. That takes a second or two and
+costs a fraction of a cent.
+
 To go faster still, set `image_long_edge = 1024` for smaller screenshots, though
 small text suffers. A lower `hedge_after_ms` brings in the second model sooner and
 costs a little more.
@@ -284,8 +290,9 @@ costs a little more.
 
 Start with `swoop doctor`. After that:
 
-- **Clicks land in the wrong place.** Run `swoop bench`. Models write positions in
-  one of two ways, and it tells you if yours needs the other one.
+- **Clicks land in the wrong place.** Run `swoop doctor`. "Pointer" says whether your
+  desktop puts the pointer where Swoop wants it, and "Model" how many buttons your
+  models hit in a quick test. If a model misses, compare others with `swoop bench`.
 - **An app drops letters.** Raise `type_delay_us` in the config.
 - **Hyprland refuses screenshots.** With `ecosystem.enforce_permissions` on, allow
   `/usr/bin/swoopd` to capture the screen.

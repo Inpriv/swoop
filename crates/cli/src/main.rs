@@ -9,6 +9,7 @@ use swoop_core::config::{self, Config};
 use swoop_core::engine::{self, Cmd, Ui};
 use swoop_core::ipc::{self, Command};
 use swoop_core::openrouter::{runtime, Client};
+use swoop_core::learn;
 use swoop_core::prompt::Coords;
 
 const HELP: &str = "\
@@ -285,6 +286,18 @@ fn doctor() -> Result<()> {
                 Ok(left) => {
                     let left = left.map_or(String::new(), |l| format!(", ${l:.2} left on its limit"));
                     line(Some(true), "API key", format!("works; OpenRouter answered in {} ms{left}", t.elapsed().as_millis()));
+                    if let Ok(c) = Client::new(&cfg, &k) {
+                        learn::begin(&cfg, &c);
+                        for m in [&cfg.models.fast, &cfg.models.smart] {
+                            learn::ready(m, Duration::from_secs(20));
+                            match learn::known(m) {
+                                Some(l) if l.hits * 4 >= l.of * 3 => line(Some(true), "Model", format!("{m} hit {} of {} buttons in a quick test", l.hits, l.of)),
+                                Some(l) => line(Some(false), "Model", format!("{m} hit only {} of {} buttons in a quick test, so clicks may miss. Compare others with `swoop bench`, then change it with `swoop config`", l.hits, l.of)),
+                                None if cfg.models.check && !cfg.models.coords.contains_key(m) => line(None, "Model", format!("{m} didn't answer the quick test. `swoop bench` shows why")),
+                                None => {}
+                            }
+                        }
+                    }
                 }
                 Err(e) => line(Some(false), "API key", e),
             }
@@ -319,6 +332,11 @@ fn doctor() -> Result<()> {
                     }
                 }
                 Err(e) => line(Some(false), "Screenshots", format!("{e:#}")),
+            }
+            match aim(&mut *d, &wm) {
+                Some(off) if off <= 3.0 => line(Some(true), "Pointer", "lands exactly where it should".into()),
+                Some(off) => line(Some(false), "Pointer", format!("lands up to {off:.0} pixels off. Please report this output at https://github.com/Inpriv/swoop/issues")),
+                None => {}
             }
         }
     }
@@ -357,6 +375,27 @@ fn doctor() -> Result<()> {
     Ok(())
 }
 
+/// Moves the pointer to a few places and asks the desktop where it went. Returns
+/// the largest miss, or None on desktops that don't tell.
+fn aim(d: &mut dyn swoop_core::desktop::Desktop, wm: &swoop_core::wm::Wm) -> Option<f64> {
+    let home = wm.cursor()?;
+    let s = d.screen();
+    let place = |x: f64, y: f64| (s.x as f64 + x * s.w as f64, s.y as f64 + y * s.h as f64);
+    let miss = |to: (f64, f64)| wm.cursor().map(|at| (at.0 - to.0).abs().max((at.1 - to.1).abs()));
+    let mut worst = 0f64;
+    for (x, y) in [(0.25, 0.3), (0.85, 0.35), (0.55, 0.9)] {
+        d.pointer(x, y).and_then(|_| d.sync()).ok()?;
+        let end = Instant::now() + Duration::from_millis(400);
+        while miss(place(x, y))? > 1.5 && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        worst = worst.max(miss(place(x, y))?);
+    }
+    let _ = d.pointer((home.0 - s.x as f64) / s.w.max(1) as f64, (home.1 - s.y as f64) / s.h.max(1) as f64);
+    let _ = d.sync();
+    Some(worst)
+}
+
 fn bench(models: &[String]) -> Result<()> {
     let cfg = Config::load()?;
     let key = config::api_key().ok_or_else(|| anyhow::anyhow!("add your OpenRouter API key first: run `swoop key`"))?;
@@ -385,7 +424,8 @@ fn bench(models: &[String]) -> Result<()> {
         if std::io::stdout().is_terminal() {
             print!("\r\x1b[K");
         }
-        let used = Coords::for_model(&m, cfg.models.coords.get(&m), 1280, 720);
+        let own = cfg.models.coords.get(&m).cloned();
+        let used = Coords::for_model(&m, own.as_ref().or(learn::known(&m).map(|k| k.coords).as_ref()), 1280, 720);
         let hits = r.hits(used);
         let name = if eff.is_empty() || eff == "none" { m.clone() } else { format!("{m} ({eff})") };
         let mut prov: Vec<&str> = r.rounds.iter().map(|x| x.provider.as_str()).filter(|p| !p.is_empty()).collect();
@@ -406,7 +446,16 @@ fn bench(models: &[String]) -> Result<()> {
         let best = r.best_coords();
         let now = if used == Coords::Norm { "norm" } else { "pixel" };
         if best != now && r.rounds.iter().any(|x| x.raw.is_some()) {
-            println!("  {}", paint("33", &format!("This model writes positions as \"{best}\". Add to [models.coords] in the config:  \"{m}\" = \"{best}\"")));
+            if own.is_some() {
+                println!("  {}", paint("33", &format!("This model writes positions as \"{best}\". Change it under [models.coords] in the config:  \"{m}\" = \"{best}\"")));
+            } else {
+                println!("  {}", paint("33", &format!("This model writes positions as \"{best}\". Swoop knows that now")));
+            }
+        }
+        let answered = r.rounds.iter().filter(|x| x.raw.is_some()).count();
+        if answered >= 5 {
+            let c = if best == "norm" { Coords::Norm } else { Coords::Pixel { w: 1280, h: 720 } };
+            learn::save(&m, learn::Known { coords: best.into(), hits: r.hits(c), of: answered });
         }
     }
     Ok(())

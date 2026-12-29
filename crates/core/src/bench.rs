@@ -30,21 +30,24 @@ pub struct Report {
     pub rounds: Vec<Round>,
 }
 
-const W: u32 = 1280;
-const H: u32 = 720;
+pub const W: u32 = 1280;
+pub const H: u32 = 720;
+
+/// How many of these clicks hit, if the model writes positions like this.
+pub fn hits(rounds: &[Round], c: Coords) -> usize {
+    let hit = |r: &&Round| {
+        r.raw.is_some_and(|(x, y)| {
+            let (x, y) = c.to_fraction(x, y);
+            let [x0, y0, x1, y1] = r.target;
+            x >= x0 && x <= x1 && y >= y0 && y <= y1
+        })
+    };
+    rounds.iter().filter(hit).count()
+}
 
 impl Report {
     pub fn hits(&self, c: Coords) -> usize {
-        self.rounds
-            .iter()
-            .filter(|r| {
-                r.raw.is_some_and(|(x, y)| {
-                    let (x, y) = c.to_fraction(x, y);
-                    let [x0, y0, x1, y1] = r.target;
-                    x >= x0 && x <= x1 && y >= y0 && y <= y1
-                })
-            })
-            .count()
+        hits(&self.rounds, c)
     }
     pub fn median(&self, f: impl Fn(&Round) -> u64) -> u64 {
         let mut v: Vec<u64> = self.rounds.iter().filter(|r| r.raw.is_some()).map(f).collect();
@@ -141,62 +144,11 @@ fn scene(seed: u64) -> (Frame, [[f64; 4]; 12]) {
 
 pub fn run(cfg: &Config, client: &Client, model: &str, effort: &str, rounds: u64, mut progress: impl FnMut(u64)) -> Report {
     let mut out = vec![];
-    let mut enc = Encoder::default();
-    let coords = Coords::for_model(model, cfg.models.coords.get(model), W, H);
+    let over = cfg.models.coords.get(model).cloned().or_else(|| crate::learn::known(model).map(|k| k.coords));
+    let coords = Coords::for_model(model, over.as_ref(), W, H);
     for i in 0..rounds {
         progress(i);
-        let (frame, boxes) = scene(i + 7);
-        let k = (i as usize * 5 + 3) % 12;
-        let e = enc.encode(&frame, None, W, cfg.speed.jpeg_quality, &[]).expect("encoding the test image");
-        let url = format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(e.jpeg));
-        let p = Prompt {
-            task: &format!("Click the {} button once.", WORDS[k]),
-            earlier: "",
-            custom: "",
-            turns: &[],
-            observation: "",
-            images: &[url],
-        };
-        let start = Instant::now();
-        let reply = client.stream(prompt::build(&p, model, effort, coords, &format!("swoop-bench-{model}")), None, None);
-        let mut r = Round { action_ms: 0, ttft_ms: 0, provider: String::new(), cost: 0.0, raw: None, target: boxes[k], error: None };
-        let mut parser = Parser::default();
-        let take = |evs: Vec<Event>, r: &mut Round| {
-            for ev in evs {
-                if let Event::Action(Action::Click { x, y, .. }) = ev {
-                    if r.raw.is_none() {
-                        r.raw = Some((x, y));
-                        r.action_ms = start.elapsed().as_millis() as u64;
-                    }
-                }
-            }
-        };
-        loop {
-            match reply.rx.recv_timeout(Duration::from_secs(60)) {
-                Ok(StreamEvent::Started { ttft, provider, .. }) => {
-                    r.ttft_ms = ttft.as_millis() as u64;
-                    r.provider = provider;
-                }
-                Ok(StreamEvent::Text(t)) => take(parser.feed(&t), &mut r),
-                Ok(StreamEvent::Thinking) => {}
-                Ok(StreamEvent::End(u)) => {
-                    take(parser.finish(), &mut r);
-                    r.cost = u.cost;
-                    if r.raw.is_none() {
-                        r.error = Some("did not answer with a click".into());
-                    }
-                    break;
-                }
-                Ok(StreamEvent::Error(e)) => {
-                    r.error = Some(e);
-                    break;
-                }
-                Err(_) => {
-                    r.error = Some("no answer within a minute".into());
-                    break;
-                }
-            }
-        }
+        let r = round(cfg, client, model, effort, i, coords, Duration::from_secs(60));
         let fatal = r.error.as_ref().is_some_and(|e| e.contains("API key") || e.contains("credit") || e.contains("No provider"));
         out.push(r);
         if fatal {
@@ -204,4 +156,60 @@ pub fn run(cfg: &Config, client: &Client, model: &str, effort: &str, rounds: u64
         }
     }
     Report { model: model.into(), rounds: out }
+}
+
+/// Shows the model one screen and has it click one button.
+pub fn round(cfg: &Config, client: &Client, model: &str, effort: &str, i: u64, coords: Coords, patience: Duration) -> Round {
+    let (frame, boxes) = scene(i + 7);
+    let k = (i as usize * 5 + 3) % 12;
+    let e = Encoder::default().encode(&frame, None, W, cfg.speed.jpeg_quality, &[]).expect("encoding the test image");
+    let url = format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(e.jpeg));
+    let p = Prompt {
+        task: &format!("Click the {} button once.", WORDS[k]),
+        earlier: "",
+        custom: "",
+        turns: &[],
+        observation: "",
+        images: &[url],
+    };
+    let start = Instant::now();
+    let reply = client.stream(prompt::build(&p, model, effort, coords, &format!("swoop-bench-{model}")), None, None);
+    let mut r = Round { action_ms: 0, ttft_ms: 0, provider: String::new(), cost: 0.0, raw: None, target: boxes[k], error: None };
+    let mut parser = Parser::default();
+    let take = |evs: Vec<Event>, r: &mut Round| {
+        for ev in evs {
+            if let Event::Action(Action::Click { x, y, .. }) = ev {
+                if r.raw.is_none() {
+                    r.raw = Some((x, y));
+                    r.action_ms = start.elapsed().as_millis() as u64;
+                }
+            }
+        }
+    };
+    loop {
+        match reply.rx.recv_timeout(patience) {
+            Ok(StreamEvent::Started { ttft, provider, .. }) => {
+                r.ttft_ms = ttft.as_millis() as u64;
+                r.provider = provider;
+            }
+            Ok(StreamEvent::Text(t)) => take(parser.feed(&t), &mut r),
+            Ok(StreamEvent::Thinking) => {}
+            Ok(StreamEvent::End(u)) => {
+                take(parser.finish(), &mut r);
+                r.cost = u.cost;
+                if r.raw.is_none() {
+                    r.error = Some("did not answer with a click".into());
+                }
+                return r;
+            }
+            Ok(StreamEvent::Error(e)) => {
+                r.error = Some(e);
+                return r;
+            }
+            Err(_) => {
+                r.error = Some(format!("no answer within {} seconds", patience.as_secs()));
+                return r;
+            }
+        }
+    }
 }

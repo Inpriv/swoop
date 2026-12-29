@@ -7,6 +7,7 @@ use crate::desktop::{self, Desktop, Screen};
 use crate::fit;
 use crate::image::{Encoder, Frame, Rect, Thumb};
 use crate::keys;
+use crate::learn;
 use crate::openrouter::{Client, Reply, StreamEvent};
 use crate::prompt::{self, Coords, Prompt, Said, Turn};
 use crate::takeover::{self, Takeover};
@@ -232,6 +233,7 @@ impl Worker {
                 Cmd::Warm => {
                     if let Ok(c) = self.reload() {
                         c.warm();
+                        learn::begin(&self.cfg, &c);
                     }
                     // Connecting now also surfaces permission problems early.
                     if let Err(e) = self.desktop() {
@@ -375,12 +377,36 @@ impl Worker {
         Ok(())
     }
 
+    /// Makes sure we know how the models point before the first click depends on it.
+    fn meet_models(&mut self, client: &Client, t: &mut Task) -> Step {
+        learn::begin(&self.cfg, client);
+        let m = self.cfg.models.fast.clone();
+        if learn::ready(&m, Duration::ZERO) {
+            return Ok(());
+        }
+        let short = m.rsplit('/').next().unwrap_or(&m).to_string();
+        let end = Instant::now() + Duration::from_secs(12);
+        let mut told = false;
+        while !learn::ready(&m, Duration::from_millis(100)) && Instant::now() < end {
+            self.check_interrupts(t)?;
+            if !told && t.start.elapsed() > Duration::from_millis(400) {
+                told = true;
+                (self.ui)(Ui::Message { text: format!("Getting to know {short}. This happens once for each model") });
+            }
+        }
+        if let Some(k) = learn::known(&m).filter(|k| k.hits * 2 < k.of) {
+            (self.ui)(Ui::Message { text: format!("{short} hit only {} of {} buttons in a quick test, so its clicks may miss. `swoop bench` compares models", k.hits, k.of) });
+        }
+        Ok(())
+    }
+
     fn steps(&mut self, client: &Client, t: &mut Task) -> Step {
         // Screens seen while repeating the same actions. A blinking caret flips
         // between two of them; real progress keeps producing new ones.
         let mut seen: Vec<Thumb> = vec![];
         // The last two turns, as text, to spot repetition.
         let mut acted: [Vec<String>; 2] = Default::default();
+        self.meet_models(client, t)?;
         for _ in 0..self.cfg.safety.max_steps {
             if *t.cost.lock().unwrap() >= self.cfg.safety.max_cost_usd {
                 return Err(anyhow!("Stopped at the ${:.2} limit for one task. Raise max_cost_usd in the config to allow more", self.cfg.safety.max_cost_usd).into());
@@ -600,7 +626,12 @@ impl Worker {
 
     #[allow(clippy::too_many_arguments)]
     fn turn(&mut self, client: &Client, t: &mut Task, obs: &Obs, smart: bool, look_ms: u64, start: Instant, turn: &mut Turn) -> Step {
-        let m = self.cfg.models.clone();
+        let mut m = self.cfg.models.clone();
+        for model in [m.fast.clone(), m.smart.clone()] {
+            if let (false, Some(k)) = (m.coords.contains_key(&model), learn::known(&model)) {
+                m.coords.insert(model, k.coords);
+            }
+        }
         let earlier = self.earlier.join("\n");
         let p = Prompt { task: &t.text, earlier: &earlier, custom: &t.custom, turns: &t.turns, observation: &obs.text, images: &obs.images };
         let coords = |model: &str| Coords::for_model(model, m.coords.get(model), obs.w, obs.h);
@@ -897,7 +928,9 @@ impl Worker {
                 };
                 (self.ui)(Ui::Action { text: if label.is_empty() { what.into() } else { format!("{what} {label}") } });
                 self.clear_way(px, py)?;
-                let before = snap(self)?;
+                let f = self.desk().capture()?;
+                let (px, py) = self.onto_button(&f, px, py, &label);
+                let before = Some(Thumb::new(&f));
                 self.move_pointer(px, py, CursorKind::Click)?;
                 // Some toolkits only accept a click after they have seen the hover.
                 std::thread::sleep(Duration::from_millis(8));
@@ -1122,6 +1155,23 @@ impl Worker {
             std::thread::sleep(gap);
         }
         Ok(())
+    }
+
+    /// Models sometimes click a few pixels beside a button. When there is nothing
+    /// else at that spot, the click goes to the button.
+    fn onto_button(&self, f: &Frame, x: f64, y: f64, label: &str) -> (f64, f64) {
+        const MEANT: [&str; 9] = ["empty", "blank", "background", "outside", "desktop", "canvas", "document", "editor", "area"];
+        let l = label.to_lowercase();
+        if l.is_empty() || MEANT.iter().any(|m| l.contains(m)) {
+            return (x, y);
+        }
+        match fit::missed(f, x, y, &self.ignore()) {
+            Some(to) => {
+                log::info!("click at {x:.3} {y:.3} was beside \"{label}\", moved to {:.3} {:.3}", to.0, to.1);
+                to
+            }
+            None => (x, y),
+        }
     }
 
     /// Moves the bar if it covers the target, so clicks reach the app.

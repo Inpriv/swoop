@@ -2,6 +2,10 @@
 """End-to-end checks against a live compositor. Needs the session env (env.sh)."""
 import json, os, re, subprocess as sp, sys, tempfile, time
 import gnome_permission
+def quick(cfg):
+    """Leaves out the quick test of new models, unless a check is about that."""
+    if "check" in cfg: return cfg
+    return cfg.replace("[models]", "[models]\ncheck = false") if "[models]" in cfg else cfg + "\n[models]\ncheck = false"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PY = os.environ.get("SWOOP_PYTHON", "/usr/bin/python3")  # needs PyGObject
 BIN = os.environ.get("SWOOP_BIN", os.path.join(ROOT, "target/release/swoop"))
@@ -12,9 +16,9 @@ def run(script, task="test", stdin="", pad=True, cfg="", timeout=40, ttft=20, ga
     """Runs one task with scripted model replies. Returns (output, pad, server log, seconds)."""
     global PORT
     PORT += 1
-    d = tempfile.mkdtemp(); f = d + "/script.json"; json.dump(script, open(f, "w"))
-    os.makedirs(d + "/swoop"); gnome_permission.lend(d); open(d + "/swoop/config.toml", "w").write(f'{cfg}\n[api]\nbase_url = "http://127.0.0.1:{PORT}/api/v1"\n')
-    srv = sp.Popen([sys.executable, ROOT + "/tests/fake_openrouter.py", str(PORT), "--script", f, "--ttft", str(ttft), "--gap", str(gap), "--log", d + "/log"])
+    d = tempfile.mkdtemp(); f = d + "/script.json"; json.dump(script or [], open(f, "w"))
+    os.makedirs(d + "/swoop"); gnome_permission.lend(d); open(d + "/swoop/config.toml", "w").write(f'{quick(cfg)}\n[api]\nbase_url = "http://127.0.0.1:{PORT}/api/v1"\n')
+    srv = sp.Popen([sys.executable, ROOT + "/tests/fake_openrouter.py", str(PORT), *(["--script", f] if script else []), "--ttft", str(ttft), "--gap", str(gap), "--log", d + "/log"])
     p = sp.Popen([PY, ROOT + "/tests/pad.py", d + "/pad", title], stderr=sp.DEVNULL) if pad else None
     time.sleep(1.6 if pad else 0.5)
     env = {**os.environ, "XDG_CONFIG_HOME": d, "XDG_STATE_HOME": d}
@@ -136,6 +140,25 @@ def limits():
 def bad_coords():
     o, _, _, _ = run(["click 1900 400 x"])
     assert "outside the screen" in o, o
+def learns_a_new_model():
+    # Swoop would guess 0-1000 for this one, but it writes pixels.
+    os.environ["FAKE_POINTS"] = "pixel"; out = tempfile.mktemp()
+    aim = sp.Popen([PY, ROOT + "/tests/aim.py", "5", "40", "--full"], stdout=open(out, "w"), stderr=sp.DEVNULL); time.sleep(1.5)
+    try: o, _, log, _ = run(None, pad=False, cfg='[models]\nfast = "acme/pointer-1"\ncheck = true')
+    finally: del os.environ["FAKE_POINTS"]; aim.kill()
+    rows = open(out).read(); tried = [l["model"] for l in log if l.get("reply", {}).get("quick_test")]
+    assert tried.count("acme/pointer-1") == 4, tried
+    assert rows.count('"hit"') == 5 and '"miss"' not in rows, f"{rows}\n{o}"
+def near_miss():
+    # Just above and just left of a button: the click still has to press it.
+    for at in [(500, 40), (470, 85)]:
+        out = tempfile.mktemp(); b = sp.Popen([PY, ROOT + "/tests/button.py", out], stderr=sp.DEVNULL); time.sleep(1.5)
+        try: x, y = json.load(open(out))["at"]
+        except Exception: b.kill(); raise
+        dx, dy = (0, -28) if at[0] == 500 else (-72, 0)
+        o, _, _, _ = run([f"click {(x + dx) / 1.92:.1f} {(y + dy) / 1.08:.1f} Book it\ndone ok"], pad=False)
+        n = json.load(open(out))["pressed"]; b.kill()
+        assert n == 1, f"{dx} {dy}: pressed {n} times\n{o}"
 def chatty():
     o, p, _, _ = run(["Sure! I'll type that for you now.\n```\n- type hi there\n```\nThat should do it.\ndone ok"])
     assert p["text"] == "hi there", f"{p}\n{o}"
@@ -160,5 +183,5 @@ def interrupt_keys():
     assert p["text"] == "abc", p
 
 for k, v in list(globals().items()):
-    if callable(v) and k not in ("run", "check", "esc") and getattr(v, "__module__", "") == "__main__": check(k, v)
+    if callable(v) and k not in ("run", "check", "esc", "quick") and getattr(v, "__module__", "") == "__main__": check(k, v)
 print("\nall good" if not fails else f"\n{fails} failed"); sys.exit(bool(fails))

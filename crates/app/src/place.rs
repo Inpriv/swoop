@@ -1,7 +1,7 @@
 //! Putting windows where they belong: layer-shell on Wayland, and plain
 //! unmanaged windows on X11.
 
-use gtk::{cairo, gdk, prelude::*};
+use gtk::{cairo, gdk, glib, prelude::*};
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 use std::cell::{Cell, RefCell};
 use x11rb::connection::Connection as _;
@@ -32,6 +32,22 @@ pub struct X11 {
     /// The window that had focus before we took it.
     previous: Cell<u32>,
     gnome: bool,
+    /// Counts the times the keyboard was taken or given back.
+    turn: Cell<u32>,
+}
+
+impl X11 {
+    fn focus(&self) -> u32 {
+        self.conn.get_input_focus().ok().and_then(|c| c.reply().ok()).map_or(0, |r| r.focus)
+    }
+
+    fn take(&self, from: u32, id: u32) {
+        let up = |c: x11rb::cookie::Cookie<_, xproto::GetWindowAttributesReply>| c.reply().ok().is_some_and(|a| a.map_state == xproto::MapState::VIEWABLE);
+        if self.conn.get_window_attributes(id).is_ok_and(up) {
+            self.previous.set(from);
+            let _ = self.conn.set_input_focus(xproto::InputFocus::PARENT, id, x11rb::CURRENT_TIME);
+        }
+    }
 }
 
 thread_local! {
@@ -47,7 +63,7 @@ pub fn shell() -> std::rc::Rc<Shell> {
                 } else {
                     let (conn, n) = x11rb::connect(None).expect("an X11 connection");
                     let root = conn.setup().roots[n].root;
-                    Shell::X11(X11 { conn, root, previous: Cell::new(0), gnome: swoop_core::desktop::detect() == "gnome" })
+                    Shell::X11(X11 { conn, root, previous: Cell::new(0), turn: Cell::new(0), gnome: swoop_core::desktop::detect() == "gnome" })
                 })
             })
             .clone()
@@ -201,12 +217,35 @@ pub fn keyboard(w: &gtk::Window, grab: bool) {
         }
         Shell::X11(s) => {
             let Some(id) = xid(w) else { return };
-            let current = s.conn.get_input_focus().ok().and_then(|c| c.reply().ok()).map_or(0, |r| r.focus);
+            let turn = s.turn.get().wrapping_add(1);
+            s.turn.set(turn);
+            let current = s.focus();
             if grab {
                 if current != id {
-                    s.previous.set(current);
+                    s.take(current, id);
                 }
-                let _ = s.conn.set_input_focus(xproto::InputFocus::PARENT, id, x11rb::CURRENT_TIME);
+                // A window can only get the keyboard once it is really on the screen,
+                // and until then the X server ignores us without a word. The desktop
+                // may also hand the keyboard back to an app a moment later, for
+                // example when its app menu closes. So keep an eye on it for a while.
+                let shell = shell();
+                let began = std::time::Instant::now();
+                let mut had = false;
+                glib::timeout_add_local(std::time::Duration::from_millis(15), move || {
+                    let Shell::X11(s) = &*shell else { return glib::ControlFlow::Break };
+                    let age = began.elapsed().as_millis();
+                    if s.turn.get() != turn || age > if had { 800 } else { 4000 } {
+                        return glib::ControlFlow::Break;
+                    }
+                    let current = s.focus();
+                    if current == id {
+                        had = true;
+                    } else {
+                        s.take(current, id);
+                        let _ = s.conn.flush();
+                    }
+                    glib::ControlFlow::Continue
+                });
             } else if s.previous.get() != 0 || s.gnome && current == id {
                 let p = s.previous.replace(0);
                 // X11 doesn't know GNOME's other windows. When the root window gets

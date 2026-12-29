@@ -334,6 +334,66 @@ fn pick(g: &Grid, x: i32, y: i32, want: Want, u: f64, screen: (i32, i32)) -> Opt
     })
 }
 
+/// True when a line or fill runs along every side of an area, in one colour that is
+/// not the background's. Words and pictures have no such edge.
+fn edged(f: &Frame, a: &Rect, back: [i32; 3]) -> bool {
+    let (x0, y0) = ((a.x * f.w as f64).round() as i32, (a.y * f.h as f64).round() as i32);
+    let (x1, y1) = (((a.x + a.w) * f.w as f64).round() as i32 - 1, ((a.y + a.h) * f.h as f64).round() as i32 - 1);
+    // The middle of each side, because corners are often round.
+    let (mx, my) = ((x1 - x0) / 5, (y1 - y0) / 4);
+    let side = |from: (i32, i32), to: (i32, i32)| {
+        let n = (to.0 - from.0).max(to.1 - from.1).max(1);
+        let c: Vec<[i32; 3]> = (0..=n)
+            .map(|i| (from.0 + (to.0 - from.0) * i / n, from.1 + (to.1 - from.1) * i / n))
+            .filter(|&(x, y)| x >= 0 && y >= 0 && x < f.w as i32 && y < f.h as i32)
+            .map(|(x, y)| px(f, x, y))
+            .collect();
+        let Some(mid) = c.get(c.len() / 2) else { return false };
+        apart(*mid, back) > 8 && c.iter().filter(|p| apart(**p, *mid) <= 24).count() * 100 >= c.len() * 85
+    };
+    // The area may be the inside of an outline.
+    let any = |f: &dyn Fn(i32) -> bool| (-2..3).any(f);
+    any(&|i| side((x0 + mx, y0 + i), (x1 - mx, y0 + i))) && any(&|i| side((x0 + mx, y1 - i), (x1 - mx, y1 - i))) && any(&|i| side((x0 + i, y0 + my), (x0 + i, y1 - my))) && any(&|i| side((x1 - i, y0 + my), (x1 - i, y1 - my)))
+}
+
+/// For a click that lands on plain background right beside a button or field: the
+/// place on it that was meant. None when the click is fine as it is, and when only
+/// words are near, because in a text the exact spot matters.
+pub fn missed(f: &Frame, x: f64, y: f64, skip: &[Rect]) -> Option<(f64, f64)> {
+    let (w, h) = (f.w as f64, f.h as f64);
+    let u = (h / 1080.0).max(0.6);
+    let (cx, cy) = (((x * w) as i32).clamp(0, f.w as i32 - 1), ((y * h) as i32).clamp(0, f.h as i32 - 1));
+    let inside = |x: i32, y: i32| x >= 0 && y >= 0 && x < f.w as i32 && y < f.h as i32;
+    let here = px(f, cx, cy);
+    let r = (5.0 * u) as i32;
+    let plain = (-r..=r).all(|dy| (-r..=r).all(|dx| !inside(cx + dx, cy + dy) || apart(px(f, cx + dx, cy + dy), here) <= 8));
+    let holds = |a: &Rect, x: i32, y: i32| a.contains((x as f64 + 0.5) / w, (y as f64 + 0.5) / h, 0.0);
+    if !plain || around(f, x, y, Want::Item, skip).is_some_and(|a| holds(&a, cx, cy)) {
+        return None;
+    }
+    let ways = [(0, -1), (0, 1), (-1, 0), (1, 0), (-1, -1), (1, -1), (-1, 1), (1, 1)];
+    for far in [9.0, 18.0, 28.0] {
+        let d = (far * u) as i32;
+        for (dx, dy) in ways {
+            let (nx, ny) = (cx + dx * d, cy + dy * d);
+            // Only a line or another colour on the way there makes it another place.
+            if !inside(nx, ny) || (0..=d).all(|i| apart(px(f, cx + dx * i, cy + dy * i), here) <= 8) {
+                continue;
+            }
+            let (px, py) = ((nx as f64 + 0.5) / w, (ny as f64 + 0.5) / h);
+            let Some(a) = around(f, px, py, Want::Item, skip) else { continue };
+            let (aw, ah) = (a.w * w / u, a.h * h / u);
+            if !holds(&a, nx, ny) || holds(&a, cx, cy) || !(18.0..=90.0).contains(&ah) || !(18.0..=480.0).contains(&aw) {
+                continue;
+            }
+            if edged(f, &a, here) {
+                return Some((x.clamp(a.x + a.w * 0.25, a.x + a.w * 0.75), y.clamp(a.y + a.h * 0.35, a.y + a.h * 0.65)));
+            }
+        }
+    }
+    None
+}
+
 /// Nudges a hand-measured area outwards so its edges do not cut through words.
 pub fn enclose(f: &Frame, r: Rect, skip: &[Rect]) -> Rect {
     let (w, h) = (f.w as f64, f.h as f64);
@@ -442,6 +502,30 @@ mod tests {
         let end = p.text(630, 611, "SAVE", 250);
         assert_eq!(p.at(650, 618, Want::Item), Some([600, 600, 110, 36]));
         assert_eq!(p.at(650, 618, Want::Text), Some([630, 611, end - 630, 14]));
+    }
+
+    #[test]
+    fn a_near_miss_goes_to_the_button() {
+        let mut p = Page::new(245);
+        p.fill(600, 600, 110, 36, 60);
+        p.text(630, 611, "SAVE", 250);
+        // Outlined, in the colour of the page.
+        p.fill(900, 600, 110, 36, 150);
+        p.fill(901, 601, 108, 34, 245);
+        p.text(930, 611, "OPEN", 40);
+        let end = p.text(300, 600, "SOME LONGER WORDS IN A TEXT", 40);
+        let at = |x: i32, y: i32| missed(&p.0, x as f64 / 1920.0, y as f64 / 1080.0, &[]).map(|(x, y)| ((x * 1920.0).round() as i32, (y * 1080.0).round() as i32));
+        let on = |x0: i32, r: Option<(i32, i32)>| r.is_some_and(|(x, y)| (x0 + 20..x0 + 90).contains(&x) && (608..628).contains(&y));
+        for (x, y) in [(650, 650), (650, 588), (585, 618), (725, 618), (590, 646)] {
+            assert!(on(600, at(x, y)), "{x} {y}: {:?}", at(x, y));
+        }
+        for (x, y) in [(950, 648), (888, 618), (1030, 610)] {
+            assert!(on(900, at(x, y)), "{x} {y}: {:?}", at(x, y));
+        }
+        // Already on it, far from everything, and beside plain words.
+        for (x, y) in [(650, 618), (606, 604), (950, 618), (910, 606), (800, 618), (650, 690), (end + 12, 607), (400, 630)] {
+            assert_eq!(at(x, y), None, "{x} {y}");
+        }
     }
 
     #[test]

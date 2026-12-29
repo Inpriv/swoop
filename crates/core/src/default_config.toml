@@ -9,8 +9,10 @@ fast_effort = "none"          # none, minimal, low, medium, high
 smart = "google/gemini-3.6-flash"
 smart_effort = "low"
 
+check = true                  # try out a new model once, to learn how it points
+
 # How a model writes screen positions: "norm" (0-1000) or "pixel".
-# Swoop knows the common ones; `swoop bench` tells you when one needs an override.
+# Swoop finds that out by itself. This is for when it gets one wrong.
 [models.coords]
 # "vendor/model" = "pixel"
 

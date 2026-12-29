@@ -45,6 +45,7 @@ pub struct Bar {
     clock: gtk::Label,
     mic: gtk::Button,
     stop: gtk::Button,
+    close: gtk::Button,
     pointer: Pointer,
     engine: Rc<Engine>,
     tx: async_channel::Sender<Msg>,
@@ -103,6 +104,18 @@ fn stop_icon() -> gtk::DrawingArea {
     })
 }
 
+fn close_icon() -> gtk::DrawingArea {
+    icon(|cr| {
+        cr.set_line_width(1.8);
+        cr.set_line_cap(cairo::LineCap::Round);
+        cr.move_to(5.5, 5.5);
+        cr.line_to(14.5, 14.5);
+        cr.move_to(14.5, 5.5);
+        cr.line_to(5.5, 14.5);
+        cr.stroke()
+    })
+}
+
 fn label(text: &str, class: &str) -> gtk::Label {
     let l = gtk::Label::builder().label(text).xalign(0.0).wrap(true).wrap_mode(pango::WrapMode::WordChar).max_width_chars(40).selectable(false).build();
     if !class.is_empty() {
@@ -147,8 +160,9 @@ impl Bar {
         };
         let mic = button(mic_icon(), "Talk");
         let stop = button(stop_icon(), "Stop");
+        let close = button(close_icon(), "Close (Esc)");
         eye.area.set_margin_end(5);
-        for w in [eye.area.upcast_ref::<gtk::Widget>(), entry.upcast_ref(), status.upcast_ref(), clock.upcast_ref(), mic.upcast_ref(), stop.upcast_ref()] {
+        for w in [eye.area.upcast_ref::<gtk::Widget>(), entry.upcast_ref(), status.upcast_ref(), clock.upcast_ref(), mic.upcast_ref(), stop.upcast_ref(), close.upcast_ref()] {
             bar.append(w);
         }
         frame.append(&bar);
@@ -168,7 +182,7 @@ impl Bar {
             .collect();
         let me = Rc::new(Self {
             pointer: Pointer::new(app),
-            window, bar, eye, entry, status, clock, mic, stop, engine, tx, user_css,
+            window, bar, eye, entry, status, clock, mic, stop, close, engine, tx, user_css,
             shell: frame,
             card: RefCell::new(None),
             state: Cell::new(State::Hidden),
@@ -197,6 +211,10 @@ impl Bar {
         self.mic.connect_clicked(move |_| me.toggle_voice());
         let me = self.clone();
         self.stop.connect_clicked(move |_| me.stop());
+        let me = self.clone();
+        self.close.connect_clicked(move |_| {
+            me.key(gdk::Key::Escape);
+        });
 
         let keys = gtk::EventControllerKey::new();
         keys.set_propagation_phase(gtk::PropagationPhase::Capture);
@@ -222,6 +240,17 @@ impl Bar {
             }
         });
         self.entry.add_controller(focus);
+
+        // On X11 and GNOME a click doesn't bring the keyboard along by itself.
+        let back = gtk::GestureClick::new();
+        back.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let me = self.clone();
+        back.connect_pressed(move |_, _, _, _| {
+            if me.wants_keys() {
+                place::keyboard(&me.window, true);
+            }
+        });
+        self.window.add_controller(back);
 
         let me = self.clone();
         self.window.connect_realize(move |w| {
@@ -747,6 +776,7 @@ impl Bar {
         self.clock.set_visible(matches!(s, Working));
         self.stop.set_visible(matches!(s, Working | Steering | Confirming | Listening { working: true }));
         self.mic.set_visible(matches!(s, Input | Resting | Working | Listening { .. }));
+        self.close.set_visible(matches!(s, Input | Key | Resting | Listening { working: false }));
         let width = match s {
             Input | Key | Resting => 600,
             Steering => 520,
@@ -811,8 +841,7 @@ impl Bar {
         if !self.window.is_visible() {
             self.window.set_visible(true);
         }
-        let keys = matches!(s, Input | Key | Confirming | Listening { working: false }) || s == Steering && self.held.get();
-        place::keyboard(&self.window, keys);
+        place::keyboard(&self.window, self.wants_keys());
         if typing && s != Resting {
             self.entry.grab_focus();
         }
@@ -821,6 +850,12 @@ impl Bar {
             self.window.queue_resize();
         }
         self.place_soon();
+    }
+
+    fn wants_keys(&self) -> bool {
+        use State::*;
+        let s = self.state.get();
+        matches!(s, Input | Key | Confirming | Listening { working: false }) || s == Steering && self.held.get()
     }
 
     fn steer_ready(self: &Rc<Self>) {
