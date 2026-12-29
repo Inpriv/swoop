@@ -1,0 +1,48 @@
+# Swoop settings. Changes apply to the next task; no restart needed.
+
+[models]
+# "fast" does the work. "smart" takes over when fast gets stuck, and covers for it
+# when it is slow or down. Any OpenRouter model that accepts images works.
+# Run `swoop bench` to compare models on your own connection.
+fast = "deepseek/deepseek-v4.1-flash-1214"
+fast_effort = "none"          # none, minimal, low, medium, high
+smart = "google/gemini-3.6-flash"
+smart_effort = "low"
+
+# How a model writes screen positions: "norm" (0-1000) or "pixel".
+# Swoop knows the common ones; `swoop bench` tells you when one needs an override.
+[models.coords]
+# "vendor/model" = "pixel"
+
+[speed]
+route = "latency"             # latency, throughput, or auto (OpenRouter's default)
+hedge_after_ms = 1500         # no reply yet? race the smart model too. 0 = off
+image_long_edge = 1280        # screenshot size sent to the model
+jpeg_quality = 72
+type_delay_us = 1500          # pause between keystrokes; raise it if an app drops letters
+settle_max_ms = 700           # longest wait for the screen to stop moving
+
+[privacy]
+deny_data_collection = true   # skip providers that may train on your screenshots
+zero_data_retention = false   # stricter: only providers that keep nothing
+
+[safety]
+shell = "ask"                 # ask or off
+shell_allow = []              # e.g. ["playerctl", "brightnessctl"] run without asking
+confirm_risky = true          # ask before Send, Delete, Pay and similar buttons
+max_steps = 80
+max_cost_usd = 0.5            # per task
+yield_to_mouse = true         # pause when you move the mouse
+
+[screen]
+output = ""                   # e.g. "DP-1". Empty follows the focused monitor
+backend = ""                  # empty = detect. Or wlroots, kwin, x11
+
+[voice]
+model = "openai/whisper-large-v3-turbo"
+language = ""                 # e.g. "en". Empty = detect
+end_silence_ms = 650          # the pause that ends your sentence
+recorder = ""                 # empty = parec, pw-record or arecord
+
+[api]
+base_url = "https://openrouter.ai/api/v1"

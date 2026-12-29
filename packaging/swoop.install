@@ -1,0 +1,15 @@
+post_install() {
+  cat <<'M'
+
+  Swoop is installed. Two steps left:
+
+    swoop key       save your OpenRouter API key
+    swoop doctor    check that everything works
+
+  Then bind `swoop` and `swoop voice` to keys. Examples for Hyprland, Sway,
+  niri and KDE are in /usr/share/doc/swoop/README.md
+
+  Replug your mouse or reboot once, so Swoop can notice when you take over.
+
+M
+}

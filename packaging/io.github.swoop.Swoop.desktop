@@ -1,0 +1,22 @@
+[Desktop Entry]
+Type=Application
+Name=Swoop
+GenericName=Desktop Agent
+Comment=Tell your desktop what to do
+Exec=/usr/bin/swoop open
+Icon=io.github.swoop.Swoop
+Categories=Utility;
+Keywords=agent;assistant;automation;voice;ai;
+StartupNotify=false
+# KDE Plasma grants screen and input access through these two lines.
+X-KDE-Wayland-Interfaces=org_kde_kwin_fake_input,org_kde_plasma_window_management
+X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.ScreenShot2
+Actions=voice;stop;
+
+[Desktop Action voice]
+Name=Talk to Swoop
+Exec=/usr/bin/swoop voice
+
+[Desktop Action stop]
+Name=Stop Swoop
+Exec=/usr/bin/swoop stop

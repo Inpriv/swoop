@@ -1,0 +1,81 @@
+/* Swoop's look. Override any of this in ~/.config/swoop/style.css.
+   Changing the colours below re-themes everything, the eye and pointer included. */
+
+@define-color swoop_bar #36434f;
+@define-color swoop_mask #212a33;
+@define-color swoop_text #f1f4f6;
+@define-color swoop_quiet #aebac5;
+@define-color swoop_signal #ffc629;
+@define-color swoop_ink #1d252d;
+@define-color swoop_card #edf1f4;
+
+window.swoop, window.swoop-overlay {
+  background: transparent; border: none; box-shadow: none; outline: none; border-radius: 0; margin: 0;
+}
+
+/* Room for the shadow. */
+.swoop .shell { padding: 24px 30px 34px 30px; }
+
+.swoop .bar {
+  background: @swoop_bar;
+  color: @swoop_text;
+  border-radius: 29px 13px 13px 29px;
+  min-height: 58px;
+  padding-right: 9px;
+  font-size: 16px;
+  box-shadow: 0 10px 26px alpha(#10161c, .34), 0 0 0 1px alpha(#10161c, .16);
+  transition: background-color 120ms ease-out, color 120ms ease-out;
+}
+.swoop .bar.needs-you { background: @swoop_signal; color: @swoop_ink; }
+
+.swoop .bar entry, .swoop .bar entry > text {
+  background: none; border: none; outline: none; box-shadow: none;
+  color: inherit; caret-color: @swoop_signal; font-size: 17px; padding: 0; min-height: 40px;
+}
+.swoop .bar entry > text > placeholder { color: @swoop_quiet; opacity: 1; }
+.swoop .bar entry > text > selection { background: alpha(@swoop_signal, .35); color: inherit; }
+
+.swoop .status { font-weight: 500; }
+.swoop .clock { color: @swoop_quiet; font-size: 14px; font-feature-settings: "tnum"; }
+
+.swoop .bar button {
+  background: none; border: none; box-shadow: none; outline: none;
+  color: @swoop_quiet; border-radius: 9px; min-width: 40px; min-height: 40px; padding: 0;
+  -gtk-icon-size: 18px; transition: background-color 90ms;
+}
+.swoop .bar button:hover { background: alpha(@swoop_text, .12); color: @swoop_text; }
+.swoop .bar button:focus-visible { box-shadow: 0 0 0 2px @swoop_signal; }
+.swoop .bar.needs-you button { color: @swoop_ink; }
+
+.swoop .card {
+  background: @swoop_card;
+  color: @swoop_ink;
+  border-radius: 13px;
+  padding: 15px 18px;
+  font-size: 16px;
+  box-shadow: 0 10px 26px alpha(#10161c, .28), 0 0 0 1px alpha(#10161c, .1);
+}
+.swoop .card .title { font-weight: 600; font-size: 17px; }
+.swoop .card .meta { color: alpha(@swoop_ink, .62); font-size: 13.5px; font-feature-settings: "tnum"; }
+.swoop .card .command {
+  font-family: monospace; font-size: 14px; color: @swoop_text; background: @swoop_mask;
+  border-radius: 7px; padding: 10px 12px;
+}
+.swoop .card button {
+  font-size: 15px; font-weight: 600; min-height: 36px; padding: 0 15px; border-radius: 9px;
+  border: none; box-shadow: none; outline: none; background: alpha(@swoop_ink, .1); color: @swoop_ink;
+}
+.swoop .card button:hover { background: alpha(@swoop_ink, .17); }
+.swoop .card button.allow { background: @swoop_ink; color: @swoop_card; }
+.swoop .card button.allow:hover { background: @swoop_bar; }
+.swoop .card button:focus-visible { box-shadow: 0 0 0 2px @swoop_card, 0 0 0 4px @swoop_ink; }
+.swoop .card .key { font-weight: 400; opacity: .7; }
+
+.swoop-overlay .tag {
+  background: @swoop_signal; color: @swoop_ink; font-size: 15px; font-weight: 600;
+  border-radius: 9px; padding: 6px 11px; box-shadow: 0 4px 12px alpha(#10161c, .35);
+}
+
+/* X11 without a compositor cannot draw soft edges. */
+.swoop.flat .shell { padding: 0; background: @swoop_bar; }
+.swoop.flat .bar, .swoop.flat .card { border-radius: 0; box-shadow: none; }

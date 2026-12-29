@@ -1,0 +1,9 @@
+# Lets whoever is logged in at this computer read mouse and touchpad movement,
+# so Swoop can let go the moment you reach for the mouse. Keyboards are excluded.
+ACTION=="remove", GOTO="swoop_end"
+SUBSYSTEM!="input", GOTO="swoop_end"
+KERNEL!="event*", GOTO="swoop_end"
+ENV{ID_INPUT_KEYBOARD}=="1", GOTO="swoop_end"
+ENV{ID_INPUT_MOUSE}=="1", TAG+="uaccess"
+ENV{ID_INPUT_TOUCHPAD}=="1", TAG+="uaccess"
+LABEL="swoop_end"

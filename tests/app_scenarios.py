@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+"""Checks of the whole app (bar, pointer, engine) on a live Sway session."""
+import json, os, subprocess as sp, sys, tempfile, time, wave, struct, math
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PY = os.environ.get("SWOOP_PYTHON", "/usr/bin/python3")  # needs PyGObject
+B = os.environ.get("SWOOP_BINDIR", ROOT + "/target/release") + "/"
+fails, PORT, only = 0, 8960, sys.argv[1:]
+os.environ.pop("GSK_RENDERER", None)
+
+class S:
+    """A fresh swoopd, stand-in server and text pad."""
+    def __init__(s, script, cfg="", ttft=350, gap=3, pad=True, key="sk-test", speech="click the target"):
+        global PORT; PORT += 1
+        s.d = tempfile.mkdtemp(); json.dump(script, open(s.d + "/script", "w")) if script is not None else None
+        os.makedirs(s.d + "/swoop"); open(s.d + "/swoop/config.toml", "w").write(f'{cfg}\n[api]\nbase_url = "http://127.0.0.1:{PORT}/api/v1"\n')
+        s.env = {**os.environ, "XDG_CONFIG_HOME": s.d, "XDG_STATE_HOME": s.d, "SWOOP_SOCKET": s.d + "/sock", "FAKE_SPEECH": speech}
+        s.env.pop("OPENROUTER_API_KEY"); 
+        if key: open(s.d + "/swoop/key", "w").write(key)
+        s.srv = sp.Popen([sys.executable, ROOT + "/tests/fake_openrouter.py", str(PORT), "--ttft", str(ttft), "--gap", str(gap), "--log", s.d + "/log"] + (["--script", s.d + "/script"] if script is not None else []), env=s.env)
+        s.p = sp.Popen([PY, ROOT + "/tests/pad.py", s.d + "/pad"], stderr=sp.DEVNULL) if pad else None
+        time.sleep(1.6)
+        s.app = sp.Popen([B + "swoopd"], env=s.env); time.sleep(0.4)
+        sp.run(["wtype", "-k", "Shift_L"])  # wtype loses its very first key in a new session
+    def cmd(s, *a): return sp.run([B + "swoop", *a], env=s.env, capture_output=True, text=True, timeout=30)
+    def type(s, *a): sp.run(["wtype", "-s", "150", *a], check=True); time.sleep(0.05)
+    def pad(s): return json.load(open(s.d + "/pad"))
+    def log(s): return [json.loads(l) for l in open(s.d + "/log")]
+    def history(s):
+        try: return [json.loads(l) for l in open(s.d + "/swoop/history.jsonl")]
+        except FileNotFoundError: return []
+    def wait(s, f, t=8):
+        end = time.time() + t
+        while time.time() < end:
+            try:
+                if f(): return True
+            except Exception: pass
+            time.sleep(0.03)
+        return False
+    def shot(s, name): sp.run(["grim", f"/tmp/{name}.png"])
+    def close(s):
+        s.cmd("quit"); time.sleep(0.1)
+        for x in (s.app, s.p, s.srv):
+            if x: x.kill(); x.wait()
+
+def check(name, f):
+    global fails
+    if only and not any(o in name for o in only): return
+    box = []
+    def new(*a, **k): box.append(S(*a, **k)); return box[-1]
+    try: r = f(new); print(f"pass  {name}" + (f"  ({r})" if r else ""))
+    except Exception as e:
+        import traceback; fails += 1; print(f"FAIL  {name}\n      {str(e)[:900]}\n{traceback.format_exc()[-300:]}")
+    for b in box: b.close()
+
+def typed_task(new):
+    s = new(["type hello from the model\ndone ok"])
+    s.cmd("open"); time.sleep(0.4); s.type("do the thing", "-k", "Return")
+    assert s.wait(lambda: s.pad()["text"] == "hello from the model"), s.pad()
+    assert s.wait(lambda: s.history())
+    assert s.history()[0]["task"] == "do the thing", s.history()
+def esc_closes(new):
+    s = new(["done ok"])
+    s.cmd("open"); time.sleep(0.4); s.type("abc", "-k", "Escape"); time.sleep(0.3); s.type("xyz")
+    assert s.wait(lambda: s.pad()["text"] == "xyz"), s.pad()
+def aim_with_bar(new):
+    s = new(None, pad=False, ttft=0, gap=0)
+    out = open(s.d + "/aim", "w"); s.p = sp.Popen([PY, ROOT + "/tests/aim.py", "60", "40", "--full"], stdout=out, stderr=sp.DEVNULL); time.sleep(2.2)
+    r = s.cmd("do", "click every target"); rows = [json.loads(l) for l in open(s.d + "/aim")]
+    hits, miss = sum("hit" in x for x in rows), sum("miss" in x for x in rows)
+    ms = sorted(x["ms"] for x in rows if x.get("ms"))
+    assert hits == 60 and miss == 0, f"{hits} hits, {miss} misses\n{r.stdout[-600:]}{r.stderr}"
+    return f"60 of 60, {ms[30]:.0f} ms per target, bar moved {sum(1 for l in s.log() if l.get('reply', {}).get('text') == 'uncover')} times"
+def approve_enter(new):
+    s = new(["click 500 992 Send\ndone sent"])
+    sp.Popen([B + "swoop", "do", "send it"], env=s.env, stdout=sp.DEVNULL); assert s.wait(lambda: len(s.log()) == 1); time.sleep(0.45)
+    s.type("-k", "Return"); time.sleep(0.15)
+    early = s.pad()["sent"]; time.sleep(0.6); s.type("-k", "Return")
+    assert s.wait(lambda: s.pad()["sent"] == 1), s.pad()
+    assert early == 0, "an Enter right as the question appeared counted as yes"
+def deny_esc(new):
+    s = new(["click 500 992 Send\ndone sent"])
+    sp.Popen([B + "swoop", "do", "send it"], env=s.env, stdout=sp.DEVNULL); assert s.wait(lambda: len(s.log()) == 1); time.sleep(0.8)
+    s.type("-k", "Escape"); assert s.wait(lambda: s.history()), "never ended"
+    assert s.pad()["sent"] == 0
+def steer(new):
+    s = new([{"text": "type " + "a" * 60 + "\ntype " + "b" * 400 + "\n", "gap": 9}, "type  steered\ndone ok"], gap=20)
+    sp.Popen([B + "swoop", "do", "write a lot"], env=s.env, stdout=sp.DEVNULL); assert s.wait(lambda: len(s.pad()["text"]) > 20)
+    s.cmd("toggle"); time.sleep(0.35); before = s.pad()["text"]; time.sleep(0.5)
+    assert s.pad()["text"] == before, "kept typing while the user had the bar"
+    s.type("shorter please", "-k", "Return")
+    assert s.wait(lambda: s.pad()["text"].endswith("steered")), s.pad()
+    assert "shorter" not in s.pad()["text"], "the correction leaked into the app"
+    m = open("/tmp/fake_messages.json").read(); assert "interrupted and said: shorter please" in m, m[-500:]
+def steer_cancel(new):
+    s = new([{"text": "type " + "a" * 300 + "\ndone ok"}], gap=20)
+    sp.Popen([B + "swoop", "do", "write a lot"], env=s.env, stdout=sp.DEVNULL); assert s.wait(lambda: len(s.pad()["text"]) > 20)
+    s.cmd("toggle"); time.sleep(0.3); s.type("-k", "Escape")
+    assert s.wait(lambda: s.history()); assert s.pad()["text"] == "a" * 300, len(s.pad()["text"])
+def stop_now(new):
+    s = new([{"text": "type " + "a" * 3000}], gap=4)
+    sp.Popen([B + "swoop", "do", "write a lot"], env=s.env, stdout=sp.DEVNULL); assert s.wait(lambda: len(s.pad()["text"]) > 40)
+    t = time.time(); s.cmd("stop"); assert s.wait(lambda: s.history()); dt = time.time() - t
+    n = len(s.pad()["text"]); time.sleep(0.4); assert len(s.pad()["text"]) == n, "typing went on"
+    assert s.wait(lambda: any(l.get("cancelled") for l in s.log()), 2), "request was not cancelled"
+    return f"stopped in {dt*1000:.0f} ms and cancelled the request"
+def wav(path):
+    r = 16000; v = []
+    for i in range(int(r * 0.4)): v.append(int(20 * math.sin(i)))
+    for i in range(int(r * 0.9)): v.append(int(6000 * math.sin(i * 0.12) * math.sin(i * 0.0013) ))
+    for i in range(int(r * 3)): v.append(int(20 * math.sin(i)))
+    open(path, "wb").write(struct.pack(f"<{len(v)}h", *v))
+    # Plays back in real time, like a microphone.
+    open(path + ".py", "w").write(f"import sys,time\nd=open({path!r},'rb').read()\nfor i in range(0,len(d),640):\n sys.stdout.buffer.write(d[i:i+640]);sys.stdout.buffer.flush();time.sleep(.02)\n")
+    return f"{sys.executable} {path}.py"
+def voice(new):
+    rec = wav("/tmp/swoop-voice.raw")
+    s = new(["type by voice\ndone ok"], cfg=f'[voice]\nrecorder = "{rec}"', speech="write by voice")
+    t = time.time(); s.cmd("voice"); time.sleep(1.0); s.shot("voice")
+    assert s.wait(lambda: s.history()), "no task ran"
+    assert s.history()[0]["task"] == "write by voice" and s.pad()["text"] == "by voice", (s.history(), s.pad())
+    n = sum("stt" in l for l in s.log()); assert n == 1, f"{n} transcriptions"
+def voice_steer(new):
+    rec = wav("/tmp/swoop-voice.raw")
+    s = new([{"text": "type " + "a" * 900}, "type !\ndone ok"], cfg=f'[voice]\nrecorder = "{rec}"', speech="stop that and finish", gap=25)
+    sp.Popen([B + "swoop", "do", "write a lot"], env=s.env, stdout=sp.DEVNULL); assert s.wait(lambda: len(s.pad()["text"]) > 20)
+    s.cmd("voice"); assert s.wait(lambda: s.history(), 12), "never ended"
+    t = s.pad()["text"]; assert t.endswith("!") and 60 < len(t) < 900, f"{len(t)} {t[-10:]}"
+    return "kept working while listening, then changed course"
+def first_run(new):
+    s = new(["type ready\ndone ok"], key=None)
+    s.cmd("open"); time.sleep(0.5); s.type("sk-wrong", "-k", "Return"); time.sleep(0.6); s.shot("badkey")
+    assert not os.path.exists(s.d + "/swoop/key"), "saved a bad key"
+    s.type("sk-test", "-k", "Return")
+    assert s.wait(lambda: open(s.d + "/swoop/key").read().strip() == "sk-test")
+    assert os.stat(s.d + "/swoop/key").st_mode & 0o777 == 0o600
+    time.sleep(0.3); s.type("go", "-k", "Return"); assert s.wait(lambda: s.pad()["text"] == "ready"), s.pad()
+def question_and_answer(new):
+    s = new(["ask Which Ana?", "type to Ana K\ndone ok"])
+    s.cmd("do", "write to Ana"); time.sleep(0.4); s.type("Ana K", "-k", "Return")
+    assert s.wait(lambda: s.pad()["text"] == "to Ana K"), s.pad()
+    m = open("/tmp/fake_messages.json").read(); assert "write to Ana" in m and "The user answered: Ana K" in m, m[-600:]
+def survives(new):
+    s = new(["done one"]); s.srv.kill(); s.srv.wait()
+    t = time.time(); r = s.cmd("do", "anything"); dt = time.time() - t
+    assert "Can't reach OpenRouter" in r.stderr and dt < 8, f"{dt:.1f}s {r}"
+    assert s.app.poll() is None
+def second_instance(new):
+    s = new(["done one"]); r = sp.run([B + "swoopd"], env=s.env, capture_output=True, text=True, timeout=5)
+    assert "already running" in r.stderr and s.cmd("do", "x").returncode == 0, r
+def idle_cost(new):
+    s = new(["done one"]); s.cmd("do", "x"); time.sleep(6)
+    def cpu(): f = open(f"/proc/{s.app.pid}/stat").read().split(); return int(f[13]) + int(f[14])
+    a = cpu(); time.sleep(3); b = cpu(); s.cmd("open"); time.sleep(1); c = cpu(); time.sleep(3); d = cpu()
+    rss = int(open(f"/proc/{s.app.pid}/statm").read().split()[1]) * 4 // 1024
+    assert b - a <= 2 and d - c <= 6, (b - a, d - c)
+    return f"{(b-a)/3:.1f}% CPU hidden, {(d-c)/3:.1f}% open, {rss} MB"
+
+for k, v in list(globals().items()):
+    if callable(v) and k not in ("S", "check", "wav") and getattr(v, "__module__", "") == "__main__": check(k, v)
+print("\nall good" if not fails else f"\n{fails} failed"); sys.exit(bool(fails))

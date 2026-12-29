@@ -1,0 +1,299 @@
+<p align="center">
+  <img src="docs/banner.svg" alt="Swoop. Tell your desktop what to do." width="820">
+</p>
+
+<p align="center">
+  A fast desktop agent for Linux, built for Arch.<br>
+  You type or say what you want. Swoop looks at the screen, moves the mouse and presses the keys.<br>
+  It runs on any <a href="https://openrouter.ai">OpenRouter</a> model that reads images, with your own key.
+</p>
+
+<p align="center">
+  <a href="#install">Install</a> &nbsp;&nbsp;
+  <a href="#use-it">Use it</a> &nbsp;&nbsp;
+  <a href="#what-keeps-it-safe">Safety</a> &nbsp;&nbsp;
+  <a href="#settings-and-themes">Settings</a> &nbsp;&nbsp;
+  <a href="#how-it-works">How it works</a> &nbsp;&nbsp;
+  <a href="docs/film.mp4">Watch the film</a>
+</p>
+
+![Swoop is asked for the cheapest train to Lisbon on Friday. It fills in the form, searches, sorts by price, marks the answer and says which train to take.](docs/demo.gif)
+
+<p align="center"><sub>A real recording of Swoop driving a browser at normal speed, on a made-up train site. The model's replies were scripted for the camera.</sub></p>
+
+## Why it feels quick
+
+Most of the wait in a computer-use agent is the model. Swoop tries to waste none of the rest.
+
+- **It starts before the model finishes.** Actions are short lines such as
+  `click 512 340 Save`. Each one runs the moment its line is complete, while the
+  next is still being written. Text appears letter by letter as it arrives.
+- **It never sleeps for a fixed time.** After acting, it watches the screen and
+  looks again as soon as things settle.
+- **It talks to your compositor directly.** Screen capture, mouse and keyboard
+  use native protocols inside one small Rust program.
+- **It races when it has to.** If the fast model is slow to answer, a second one
+  gets the same question and the first reply wins.
+
+Swoop's own share is about **0.11 s per step**, or 0.16 s with the bar on screen.
+That is from one click to the next, measured at 1080p on a two-core virtual
+machine without a graphics card. Your model's reply time comes on top, and
+`swoop bench` measures that on your connection.
+
+## Install
+
+**From the package** (Arch, x86_64): download it from
+[Releases](https://github.com/Inpriv/swoop/releases), then
+
+```sh
+sudo pacman -U swoop-*-x86_64.pkg.tar.zst
+```
+
+**From source:**
+
+```sh
+git clone https://github.com/Inpriv/swoop
+cd swoop/packaging
+makepkg -si
+```
+
+Then set it up:
+
+```sh
+swoop key       # save your OpenRouter key, from openrouter.ai/keys
+swoop doctor    # checks everything and says how to fix what's missing
+swoop bench     # measures speed and click accuracy on your connection
+```
+
+Replug your mouse or reboot once. That lets Swoop notice when you take over.
+
+### Bind it to a key
+
+<details>
+<summary><b>Hyprland</b></summary>
+
+0.55 and later, in `~/.config/hypr/hyprland.lua`:
+
+```lua
+hl.bind("SUPER + SPACE", hl.dsp.exec_cmd("swoop"))
+hl.bind("SUPER + SHIFT + SPACE", hl.dsp.exec_cmd("swoop voice"))
+hl.bind("SUPER + Escape", hl.dsp.exec_cmd("swoop stop"))
+```
+
+0.54 and earlier, in `~/.config/hypr/hyprland.conf`:
+
+```
+bind = SUPER, SPACE, exec, swoop
+bind = SUPER SHIFT, SPACE, exec, swoop voice
+bind = SUPER, Escape, exec, swoop stop
+```
+
+</details>
+
+<details>
+<summary><b>Sway and i3</b></summary>
+
+```
+bindsym $mod+space exec swoop
+bindsym $mod+Shift+space exec swoop voice
+bindsym $mod+Escape exec swoop stop
+```
+
+</details>
+
+<details>
+<summary><b>niri</b></summary>
+
+Inside `binds { }`:
+
+```
+Mod+Space { spawn "swoop"; }
+Mod+Shift+Space { spawn "swoop" "voice"; }
+Mod+Escape { spawn "swoop" "stop"; }
+```
+
+</details>
+
+<details>
+<summary><b>KDE Plasma</b></summary>
+
+System Settings, Keyboard, Shortcuts, Add New, Command.
+
+</details>
+
+Swoop starts itself on first use. To have it ready from login, run
+`systemctl --user enable --now swoop` if your session starts
+`graphical-session.target` (Plasma, or Hyprland and Sway through uwsm). Otherwise
+start `swoopd` from your compositor's config.
+
+## Use it
+
+| Command | What it does |
+|---|---|
+| `swoop` | opens or closes the bar |
+| `swoop voice` | listens; a pause ends your sentence |
+| `swoop stop` | stops right now |
+| `swoop do open my downloads folder` | runs a task and follows it in the terminal |
+| `swoop last` | shows what it did recently |
+
+**Change your mind halfway.** Press your `swoop` key or click the bar and type a
+correction. It holds still while you type. With `swoop voice` it keeps working
+while you talk.
+
+**Take the mouse back.** Move it and Swoop lets go at once. It carries on when
+you stop.
+
+### It shows you, too
+
+Ask "where is…?" or "which one is…?" and it marks the answer on your screen.
+
+![The cheapest train boxed, its details underlined, its price circled, and an arrow to the button that sorted the list](docs/marks.png)
+
+The model picks the mark: a circle for a word or price, a box for a button, field
+or whole area, a square for an icon, an underline for a sentence, an arrow for
+something tiny. Swoop measures the thing itself, so the mark goes around all of it.
+
+## What keeps it safe
+
+![The bar turns yellow and asks before clicking Send, and before running a shell command](docs/asks.png)
+
+- **It asks first.** The bar turns yellow and waits before anything that sends,
+  deletes, pays or posts. The model is told to ask, and Swoop checks button names
+  itself in case the model forgets.
+- **Shell commands need your OK,** and you see the whole command. You can let
+  specific ones through with `shell_allow` in the config.
+- **It has limits.** A task stops at 80 steps or $0.50. Put a credit limit on
+  your OpenRouter key as well.
+- **Screenshots are never saved to disk.** Swoop keeps only a text log of your
+  tasks, in `~/.local/state/swoop`.
+
+Two things to know before you use it:
+
+- **Screenshots of your screen go to OpenRouter and to the model's provider.** By
+  default Swoop only uses providers that say they don't collect data.
+- **No agent is immune to being tricked.** Swoop is told to treat text on the
+  screen as content, not orders, and never to type passwords. A web page can still
+  try to mislead it, so stay nearby when it is in your mail or your bank.
+
+## Where it works
+
+| Desktop | Status |
+|---|---|
+| Sway | Full test suite passes |
+| X11 | Engine tests pass on Openbox, the bar and marks checked by eye |
+| KDE Plasma 5.27 on Wayland | Tests pass, except that it can't type accented letters |
+| KDE Plasma 6 on Wayland | Written for it, not tried yet |
+| Hyprland, niri, river, Wayfire, labwc | Same protocols as Sway, not tried yet |
+| GNOME on Wayland | Not supported. It doesn't offer the protocols Swoop needs |
+
+> [!NOTE]
+> **Swoop is new.** All testing so far used a stand-in for OpenRouter that reads the
+> real screenshots and answers from them. It has not been tested with live models
+> yet. If you try it, [open an issue](https://github.com/Inpriv/swoop/issues)
+> with your desktop, your model and the output of `swoop bench`. Good or bad, that
+> helps the most.
+
+## Settings and themes
+
+Everything lives in `~/.config/swoop/`:
+
+- `config.toml` is written with comments the first time Swoop runs. `swoop config`
+  opens it.
+- `instructions.md` holds your standing preferences, such as "Use Zen Browser.
+  Reply to emails in Spanish."
+- `style.css` changes the look.
+
+![The bar in Catppuccin, Gruvbox, Nord and Rosé Pine colours](docs/themes.png)
+
+Seven colours restyle everything, so matugen or pywal can write them for you:
+
+```css
+@define-color swoop_bar #1e1e2e;
+@define-color swoop_mask #11111b;
+@define-color swoop_text #cdd6f4;
+@define-color swoop_quiet #a6adc8;
+@define-color swoop_signal #f9e2af;
+@define-color swoop_ink #11111b;
+@define-color swoop_card #cdd6f4;
+```
+
+### Pick your models
+
+```toml
+[models]
+fast = "deepseek/deepseek-v4.1-flash-1214"   # does the work
+smart = "google/gemini-3.6-flash"            # steps in when fast gets stuck or slow
+```
+
+You can use any OpenRouter model that accepts images. Run `swoop bench` with a few names
+to see which is quickest and most accurate from where you are.
+
+To go faster still, set `image_long_edge = 1024` for smaller screenshots, though
+small text suffers. A lower `hedge_after_ms` brings in the second model sooner and
+costs a little more.
+
+## If something is off
+
+Start with `swoop doctor`. After that:
+
+- **Clicks land in the wrong place.** Run `swoop bench`. Models write positions in
+  one of two ways, and it tells you if yours needs the other one.
+- **An app drops letters.** Raise `type_delay_us` in the config.
+- **Hyprland refuses screenshots.** With `ecosystem.enforce_permissions` on, allow
+  `/usr/bin/swoopd` to capture the screen.
+- **You have more than one monitor.** Swoop works on the focused one. Set `output`
+  to pin it.
+
+## How it works
+
+```mermaid
+flowchart LR
+    A[Look at the screen] --> B[Model starts writing]
+    B -- each finished line --> C[Click, type, scroll]
+    C --> D[Watch until it settles]
+    D --> A
+    C -. risky step .-> E[Ask you first]
+    E -. allowed .-> C
+```
+
+| Folder | What's inside |
+|---|---|
+| `crates/core` | the engine: capture, input, OpenRouter, the action language, safety checks |
+| `crates/app` | `swoopd`: the bar, the on-screen pointer and the marks, in GTK 4 |
+| `crates/cli` | the `swoop` command |
+| `packaging` | PKGBUILD, desktop files, systemd unit, udev rule |
+| `tests` | end-to-end tests that drive the real programs |
+
+A few choices do most of the work. A click costs about 8 tokens as a text line,
+against 50 or so as a JSON tool call. The prompt only ever grows at the end, so
+providers can reuse what they have already read. Only the newest screenshot is
+sent.
+
+### Build and test
+
+You need Rust, GTK 4 and gtk4-layer-shell. The end-to-end tests also use Sway,
+wtype, and a system Python with PyGObject, NumPy and Pillow (set `SWOOP_PYTHON` if
+that isn't `/usr/bin/python3`).
+
+```sh
+cargo build --release
+cargo test
+
+# End to end, on a headless Sway
+sh tests/sway-session.sh /tmp/s1 &
+. tests/env.sh /tmp/s1
+python3 tests/scenarios.py
+python3 tests/app_scenarios.py
+```
+
+## Credits
+
+The idea comes from OpenAI's Skydive, which does this on macOS and Windows. Swoop
+is an independent project, not affiliated with OpenAI or OpenRouter.
+
+The sounds in the film are public domain recordings by Ben Burnes, the Versilian
+Community Sample Library and Meta Open Sound.
+
+## Licence
+
+[MIT](LICENSE). One protocol file from KDE is LGPL-2.1-or-later.

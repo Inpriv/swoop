@@ -1,0 +1,4 @@
+# source me: env.sh DIR
+export XDG_RUNTIME_DIR=$1 WAYLAND_DISPLAY=wayland-1 SWAYSOCK=$1/sway.sock XDG_CURRENT_DESKTOP=sway GDK_BACKEND=wayland GSK_RENDERER=cairo
+export XDG_CONFIG_HOME=$1/cfg XDG_STATE_HOME=$1/state OPENROUTER_API_KEY=sk-test NO_AT_BRIDGE=1 GTK_A11Y=none
+unset DISPLAY

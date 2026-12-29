@@ -1,0 +1,39 @@
+# Builds from the source tree this file sits in:  cd packaging && makepkg -si
+pkgname=swoop
+pkgver=0.2.0
+pkgrel=1
+pkgdesc='Fast desktop agent for Wayland and X11, driven by OpenRouter models'
+url='https://github.com/Inpriv/swoop'
+arch=(x86_64 aarch64)
+license=(MIT LGPL-2.1-or-later)
+depends=(gtk4 gtk4-layer-shell glibc libgcc ca-certificates xdg-utils)
+makedepends=(cargo)
+optdepends=('libpulse: voice input (or pipewire, or alsa-utils)'
+            'systemd: run in the background from login')
+install=swoop.install
+options=(!lto !debug)
+
+_src() { cd "$startdir/.."; }
+
+build() {
+  _src
+  export CARGO_TARGET_DIR="$srcdir/target"
+  cargo build --release --locked
+}
+
+check() {
+  _src
+  export CARGO_TARGET_DIR="$srcdir/target"
+  cargo test --release --locked -p swoop-core
+}
+
+package() {
+  _src
+  install -Dm755 "$srcdir"/target/release/{swoop,swoopd} -t "$pkgdir/usr/bin"
+  install -Dm644 packaging/*.desktop -t "$pkgdir/usr/share/applications"
+  install -Dm644 packaging/io.github.swoop.Swoop.svg -t "$pkgdir/usr/share/icons/hicolor/scalable/apps"
+  install -Dm644 packaging/swoop.service -t "$pkgdir/usr/lib/systemd/user"
+  install -Dm644 packaging/70-swoop.rules -t "$pkgdir/usr/lib/udev/rules.d"
+  install -Dm644 README.md -t "$pkgdir/usr/share/doc/swoop"
+  install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/swoop"
+}

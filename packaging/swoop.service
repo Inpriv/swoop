@@ -1,0 +1,12 @@
+[Unit]
+Description=Swoop desktop agent
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/swoopd
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target
