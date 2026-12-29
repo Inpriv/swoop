@@ -28,6 +28,7 @@ function fileFor(path) {
 export default {
   async fetch(request) {
     const url = new URL(request.url), file = fileFor(url.pathname);
+    if (url.protocol === 'http:') { url.protocol = 'https:'; return Response.redirect(url, 301); }
     if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('Method not allowed', { status: 405, headers: { ...HEADERS, allow: 'GET, HEAD' } });
     if (!file) return new Response('There is nothing here. Try https://swoop.inpriv.xyz', { status: 404, headers: { ...HEADERS, 'content-type': TYPES.txt } });
 
