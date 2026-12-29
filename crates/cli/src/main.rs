@@ -19,6 +19,7 @@ Swoop drives your desktop with OpenRouter models.
 
   swoop                 open or close the bar (bind this to a key)
   swoop voice           start or stop listening (bind this too)
+  swoop undo            undo the last task that changed something
   swoop stop            stop whatever it is doing, right now
   swoop yes | no        answer a permission question from a key binding
   swoop do TASK         run a task and follow it here in the terminal
@@ -28,7 +29,8 @@ Swoop drives your desktop with OpenRouter models.
   swoop doctor          check that everything works, and how to fix what doesn't
   swoop bench [MODEL..] measure speed and click accuracy on your connection
   swoop last            show the most recent tasks
-  swoop config          open the settings file
+  swoop settings        change models, colours, shortcuts and limits in a window
+  swoop config          open the settings file instead
   swoop update          install the newest version
   swoop quit            close the background app
 ";
@@ -64,6 +66,12 @@ fn run(args: &[String]) -> Result<()> {
             }
             if here { run_here(&task) } else { follow(&task) }
         }
+        Some("undo") => match rest.first().map(String::as_str) {
+            None => follow("undo"),
+            Some("--here") => run_here("undo"),
+            Some(_) => bail!("`swoop undo` undoes the last task. For anything else, use `swoop do`"),
+        },
+        Some("settings" | "preferences") => settings(),
         Some("key") => set_key(),
         Some("doctor") => doctor(),
         Some("bench") => bench(rest),
@@ -216,6 +224,19 @@ fn run_here(task: &str) -> Result<()> {
         }
     }
     bail!("the engine stopped unexpectedly")
+}
+
+/// Opens the settings window, which lives in the same program as the bar.
+fn settings() -> Result<()> {
+    use std::os::unix::process::CommandExt;
+    let near = update::here().map(|p| p.with_file_name("swoopd")).filter(|p| p.exists());
+    let mut child = Proc::new(near.unwrap_or_else(|| "swoopd".into())).arg("settings").stdin(Stdio::null()).stdout(Stdio::null()).process_group(0).spawn().map_err(|e| anyhow::anyhow!("could not open the settings: {e}"))?;
+    // It stays open by itself. Only wait long enough to hear about a failed start.
+    std::thread::sleep(Duration::from_millis(400));
+    match child.try_wait()? {
+        Some(s) if !s.success() => bail!("the settings window could not open. `swoop config` opens the settings file instead"),
+        _ => Ok(()),
+    }
 }
 
 fn read_secret() -> Result<String> {
@@ -484,7 +505,8 @@ fn last() -> Result<()> {
     }
     for l in lines.iter().rev().take(5).rev() {
         let v: serde_json::Value = serde_json::from_str(l)?;
-        println!("{}", paint("1", v["task"].as_str().unwrap_or("")));
+        let what = v["undoes_task"].as_str().map(|t| format!(": {t}")).unwrap_or_default();
+        println!("{}", paint("1", &format!("{}{what}", v["task"].as_str().unwrap_or(""))));
         for (i, t) in v["turns"].as_array().into_iter().flatten().enumerate() {
             for a in t.as_array().into_iter().flatten() {
                 println!("  {:>2}  {}", i + 1, a.as_str().unwrap_or(""));

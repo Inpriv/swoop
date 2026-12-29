@@ -207,6 +207,48 @@ impl Config {
     }
 }
 
+/// Changes one setting in the file and leaves its comments and everything else alone.
+pub fn set(section: &str, name: &str, value: impl Into<toml_edit::Value>) -> Result<()> {
+    let path = config_path();
+    let text = match std::fs::read_to_string(&path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => DEFAULT_CONFIG.to_string(),
+        Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
+    };
+    let new = edit(&text, section, name, value.into())?;
+    std::fs::create_dir_all(config_dir())?;
+    // Written in place, because the file is often a link into someone's dotfiles.
+    std::fs::write(&path, new).with_context(|| format!("writing {}", path.display()))
+}
+
+fn edit(text: &str, section: &str, name: &str, mut value: toml_edit::Value) -> Result<String> {
+    // A file with a mistake in it is the user's to fix, not ours to rewrite.
+    toml::from_str::<Config>(text).context("config.toml has a mistake in it")?;
+    let mut doc: toml_edit::DocumentMut = text.parse()?;
+    let table = doc.entry(section).or_insert_with(toml_edit::table).as_table_like_mut().context("config.toml is laid out in an unexpected way")?;
+    match table.get_mut(name).and_then(|i| i.as_value_mut()) {
+        Some(old) => {
+            // The comment at the end of the line belongs to the old value. Keep it in its column.
+            let mut decor = old.decor().clone();
+            let after = decor.suffix().and_then(|s| s.as_str()).unwrap_or_default().to_string();
+            let words = after.trim_start_matches(' ');
+            if words.starts_with('#') {
+                let (before, now) = (old.clone().decorated("", "").to_string().len(), value.clone().decorated("", "").to_string().len());
+                let gap = (before + after.len() - words.len()).saturating_sub(now).max(1);
+                decor.set_suffix(format!("{}{words}", " ".repeat(gap)));
+            }
+            *value.decor_mut() = decor;
+            *old = value;
+        }
+        None => {
+            table.insert(name, toml_edit::Item::Value(value));
+        }
+    }
+    let new = doc.to_string();
+    toml::from_str::<Config>(&new).context("that value is not allowed")?;
+    Ok(new)
+}
+
 /// The API key: `$OPENROUTER_API_KEY` first, then `~/.config/swoop/key`.
 pub fn api_key() -> Option<String> {
     let clean = |s: String| {
@@ -246,6 +288,28 @@ mod tests {
             serde_json::to_value(&parsed).unwrap(),
             serde_json::to_value(Config::default()).unwrap()
         );
+    }
+
+    #[test]
+    fn edits_keep_the_rest_of_the_file() {
+        let changes = |new: &str| -> Vec<String> { new.lines().filter(|l| !DEFAULT_CONFIG.lines().any(|d| d == *l)).map(String::from).collect() };
+        let t = edit(DEFAULT_CONFIG, "models", "fast", "a/b".into()).unwrap();
+        assert_eq!(changes(&t), ["fast = \"a/b\""]);
+        let t = edit(DEFAULT_CONFIG, "safety", "shell", "off".into()).unwrap();
+        assert_eq!(changes(&t), ["shell = \"off\"                 # ask or off"]);
+        let t = edit(DEFAULT_CONFIG, "speed", "route", "throughput".into()).unwrap();
+        assert_eq!(changes(&t), ["route = \"throughput\"          # latency, throughput, or auto (OpenRouter's default)"]);
+        assert_eq!(edit(&t, "speed", "route", "latency".into()).unwrap(), DEFAULT_CONFIG);
+        let t = edit(DEFAULT_CONFIG, "safety", "max_cost_usd", 2.0.into()).unwrap();
+        assert_eq!(toml::from_str::<Config>(&t).unwrap().safety.max_cost_usd, 2.0);
+        // Files that leave most things out.
+        assert_eq!(edit("", "voice", "language", "de".into()).unwrap(), "[voice]\nlanguage = \"de\"\n");
+        let t = edit("# mine\n[models]\nsmart = 'x/y' # good one\n", "models", "check", false.into()).unwrap();
+        assert_eq!(t, "# mine\n[models]\nsmart = 'x/y' # good one\ncheck = false\n");
+        // Never touches a broken file, nor breaks a good one.
+        assert!(edit("[models\n", "models", "fast", "a".into()).is_err());
+        assert!(edit("[models]\nfsat = 'a'\n", "models", "fast", "a".into()).is_err());
+        assert!(edit("", "safety", "max_steps", "many".into()).is_err());
     }
 
     #[test]

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Swoop Settings
+Comment=Change models, colours, shortcuts and limits
+Exec=/usr/bin/swoop settings
+Icon=io.github.swoop.Swoop
+Categories=Settings;Utility;
+Keywords=agent;assistant;model;theme;shortcut;openrouter;
+StartupNotify=true

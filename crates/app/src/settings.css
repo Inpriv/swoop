@@ -1,0 +1,78 @@
+window.swoop-settings { background: @swoop_mask; color: @swoop_text; font-size: 15px; }
+.swoop-settings windowhandle { background: none; border: none; box-shadow: none; padding: 14px 14px 4px 14px; min-height: 0; }
+
+.swoop-settings .head {
+  background: @swoop_bar; border-radius: 29px 13px 13px 29px; min-height: 58px; padding-right: 9px;
+}
+.swoop-settings button, .swoop-settings entry, .swoop-settings spinbutton, .swoop-settings passwordentry, .swoop-settings text {
+  background: none; border: none; box-shadow: none; outline: none; text-shadow: none; color: inherit;
+}
+.swoop-settings button { border-radius: 9px; padding: 0 13px; min-height: 36px; font-weight: 500; transition: background-color 90ms; }
+.swoop-settings button:focus-visible, .swoop-settings switch:focus-visible { box-shadow: 0 0 0 2px @swoop_signal; }
+
+.swoop-settings .head button { color: @swoop_quiet; padding: 0 12px; }
+.swoop-settings .head button:hover { color: @swoop_text; }
+.swoop-settings .head button:checked { background: @swoop_mask; color: @swoop_text; }
+.swoop-settings .plain { color: @swoop_quiet; }
+.swoop-settings .plain:hover { background: alpha(@swoop_text, .1); color: @swoop_text; }
+.swoop-settings .head .plain { min-width: 40px; min-height: 40px; padding: 0; }
+
+.swoop-settings .page { padding: 12px 30px 20px 30px; }
+.swoop-settings .row { padding: 13px 0; }
+.swoop-settings .name { font-weight: 500; }
+.swoop-settings .title { font-size: 19px; font-weight: 600; margin: 10px 0 14px 0; }
+.swoop-settings .lead { margin: 12px 0 14px 0; }
+.swoop-settings .more { color: @swoop_quiet; font-size: 13.5px; }
+
+.swoop-settings .soft, .swoop-settings .keys, .swoop-settings .model { background: @swoop_bar; }
+.swoop-settings .soft:hover, .swoop-settings .keys:hover, .swoop-settings .model:hover { background: mix(@swoop_bar, @swoop_text, .1); }
+.swoop-settings .strong { background: @swoop_signal; color: @swoop_ink; font-weight: 600; }
+.swoop-settings .strong:hover { background: mix(@swoop_signal, @swoop_text, .3); }
+.swoop-settings .strong:disabled { opacity: .5; }
+.swoop-settings .model { padding: 10px 15px; }
+.swoop-settings .keys { min-width: 130px; }
+.swoop-settings .keys.waiting { background: @swoop_signal; color: @swoop_ink; }
+
+.swoop-settings .choice { background: alpha(@swoop_bar, .55); border-radius: 9px; }
+.swoop-settings .choice button { color: @swoop_quiet; padding: 0 12px; min-height: 34px; }
+.swoop-settings .choice button:hover { color: @swoop_text; }
+.swoop-settings .choice button:checked { background: @swoop_text; color: @swoop_mask; }
+
+.swoop-settings switch { background: @swoop_bar; border: none; box-shadow: none; outline: none; border-radius: 15px; padding: 3px; min-width: 46px; min-height: 22px; }
+.swoop-settings switch:checked { background: @swoop_signal; }
+.swoop-settings switch > slider { background: @swoop_quiet; border: none; box-shadow: none; min-width: 22px; min-height: 22px; border-radius: 11px; margin: 0; }
+.swoop-settings switch:checked > slider { background: @swoop_ink; }
+.swoop-settings switch > image { color: transparent; }
+
+.swoop-settings entry, .swoop-settings spinbutton, .swoop-settings passwordentry {
+  background: @swoop_bar; border-radius: 9px; min-height: 36px; padding: 0 12px; caret-color: @swoop_signal;
+}
+.swoop-settings entry:focus-within, .swoop-settings spinbutton:focus-within, .swoop-settings passwordentry:focus-within { box-shadow: 0 0 0 2px @swoop_signal; }
+.swoop-settings spinbutton { padding: 0 0 0 12px; font-feature-settings: "tnum"; }
+.swoop-settings spinbutton > text { min-width: 0; padding: 0; }
+.swoop-settings spinbutton > button { min-width: 34px; padding: 0; color: @swoop_quiet; }
+.swoop-settings spinbutton > button:hover { color: @swoop_text; }
+.swoop-settings placeholder { color: @swoop_quiet; opacity: 1; }
+.swoop-settings selection { background: alpha(@swoop_signal, .35); color: inherit; }
+
+.swoop-settings flowboxchild { padding: 0; background: none; outline: none; }
+.swoop-settings .theme { padding: 14px 14px 10px 14px; border-radius: 13px; background: alpha(@swoop_bar, .45); }
+.swoop-settings .theme:hover { background: alpha(@swoop_bar, .8); }
+.swoop-settings .theme:checked { box-shadow: 0 0 0 2px @swoop_signal; }
+
+.swoop-settings .command { font-family: monospace; font-size: 14px; background: @swoop_bar; border-radius: 9px; padding: 13px 15px; margin-bottom: 6px; }
+.swoop-settings .command selection { background: alpha(@swoop_signal, .35); }
+.swoop-settings link, .swoop-settings .link { color: @swoop_signal; padding: 0; text-decoration: underline; }
+
+.swoop-settings .pick { padding: 14px 24px 0 24px; }
+.swoop-settings list { background: none; color: inherit; margin-top: 10px; }
+.swoop-settings list > row { background: none; color: inherit; border-radius: 9px; padding: 9px 14px; outline: none; }
+.swoop-settings list > row:hover { background: alpha(@swoop_bar, .5); }
+.swoop-settings list > row:selected { background: @swoop_bar; color: @swoop_text; }
+
+.swoop-settings .foot { padding: 8px 18px 12px 30px; }
+.swoop-settings .note { color: @swoop_quiet; font-size: 14px; }
+.swoop-settings .note.bad { color: @swoop_text; font-weight: 600; }
+.swoop-settings scrollbar { background: none; border: none; }
+.swoop-settings scrollbar slider { background: alpha(@swoop_quiet, .5); }
+.swoop-settings undershoot, .swoop-settings overshoot { background: none; box-shadow: none; }

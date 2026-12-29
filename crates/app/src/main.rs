@@ -5,6 +5,8 @@ mod bar;
 mod eye;
 mod place;
 mod pointer;
+mod settings;
+mod shortcuts;
 
 use gtk::{gio, glib, prelude::*};
 use std::os::unix::net::UnixStream;
@@ -21,13 +23,14 @@ pub enum Msg {
 
 fn main() -> glib::ExitCode {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
-    if let Some(a) = std::env::args().nth(1) {
+    let settings = std::env::args().nth(1).as_deref() == Some("settings");
+    if let Some(a) = std::env::args().nth(1).filter(|_| !settings) {
         println!("swoopd {}. Runs in the background; control it with `swoop`.", swoop_core::VERSION);
         return if matches!(a.as_str(), "-V" | "--version" | "-h" | "--help") { glib::ExitCode::SUCCESS } else { glib::ExitCode::FAILURE };
     }
     // GNOME lets only X11 windows float above the others, so be one there.
     let set = |k| std::env::var_os(k).is_some_and(|v| !v.is_empty());
-    if swoop_core::desktop::detect() == "gnome" && set("DISPLAY") && !set("GDK_BACKEND") {
+    if !settings && swoop_core::desktop::detect() == "gnome" && set("DISPLAY") && !set("GDK_BACKEND") {
         std::env::set_var("GDK_BACKEND", "x11");
         std::env::set_var("SWOOP_SET_BACKEND", "1");
     }
@@ -38,6 +41,9 @@ fn main() -> glib::ExitCode {
     if wayland && std::env::var_os("GSK_RENDERER").is_none() {
         std::env::set_var("GSK_RENDERER", "cairo");
         std::env::set_var("SWOOP_SET_RENDERER", "1");
+    }
+    if settings {
+        return settings::run();
     }
     if let Err(e) = gtk::init() {
         eprintln!("swoopd: no graphical session ({e})");

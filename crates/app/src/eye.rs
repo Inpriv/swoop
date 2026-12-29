@@ -133,6 +133,18 @@ impl Eye {
     }
 }
 
+/// The outline of the dark marking around the eye.
+pub fn brow(cr: &cairo::Context, cx: f64, cy: f64, h: f64) {
+    cr.move_to(cx - 18.0, cy - 5.0);
+    cr.curve_to(cx - 19.0, cy + 9.0, cx - 17.0, cy + 19.0, cx - 21.0, h + 1.0);
+    cr.line_to(cx - 1.0, h + 1.0);
+    cr.curve_to(cx - 2.0, cy + 21.0, cx + 9.0, cy + 20.0, cx + 16.0, cy + 9.0);
+    // Tapers to a point past the eye, as the bird's brow does.
+    cr.curve_to(cx + 19.0, cy + 3.0, cx + 24.0, cy - 1.0, cx + 29.0, cy - 2.0);
+    cr.curve_to(cx + 23.0, cy - 5.0, cx + 19.0, cy - 9.0, cx + 14.0, cy - 13.5);
+    cr.curve_to(cx + 4.0, cy - 21.0, cx - 16.0, cy - 20.0, cx - 18.0, cy - 5.0);
+}
+
 fn draw(a: &gtk::DrawingArea, cr: &cairo::Context, w: f64, h: f64, st: &St) -> Result<(), cairo::Error> {
     let mood = st.mood.get();
     let signal = color(a, "swoop_signal", (1.0, 0.78, 0.16));
@@ -152,14 +164,7 @@ fn draw(a: &gtk::DrawingArea, cr: &cairo::Context, w: f64, h: f64, st: &St) -> R
         cr.close_path();
         cr.clip();
         set(cr, &mask, 1.0);
-        cr.move_to(cx - 18.0, cy - 5.0);
-        cr.curve_to(cx - 19.0, cy + 9.0, cx - 17.0, cy + 19.0, cx - 21.0, h + 1.0);
-        cr.line_to(cx - 1.0, h + 1.0);
-        cr.curve_to(cx - 2.0, cy + 21.0, cx + 9.0, cy + 20.0, cx + 16.0, cy + 9.0);
-        // Tapers to a point past the eye, as the bird's brow does.
-        cr.curve_to(cx + 19.0, cy + 3.0, cx + 24.0, cy - 1.0, cx + 29.0, cy - 2.0);
-        cr.curve_to(cx + 23.0, cy - 5.0, cx + 19.0, cy - 9.0, cx + 14.0, cy - 13.5);
-        cr.curve_to(cx + 4.0, cy - 21.0, cx - 16.0, cy - 20.0, cx - 18.0, cy - 5.0);
+        brow(cr, cx, cy, h);
         cr.fill()?;
         cr.restore()?;
     }

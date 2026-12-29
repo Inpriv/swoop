@@ -1839,7 +1839,7 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 
 [[package]]
 name = "swoop"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "env_logger",
@@ -1850,7 +1850,7 @@ dependencies = [
 
 [[package]]
 name = "swoop-core"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1865,6 +1865,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "toml",
+ "toml_edit",
  "wayland-backend",
  "wayland-client",
  "wayland-protocols",
@@ -1878,7 +1879,7 @@ dependencies = [
 
 [[package]]
 name = "swoopd"
-version = "0.3.3"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -1890,6 +1891,7 @@ dependencies = [
  "log",
  "serde_json",
  "swoop-core",
+ "toml_edit",
  "x11rb",
 ]
 
@@ -2089,6 +2091,7 @@ dependencies = [
  "indexmap",
  "toml_datetime",
  "toml_parser",
+ "toml_writer",
  "winnow",
 ]
 

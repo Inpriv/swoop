@@ -138,8 +138,7 @@ System Settings, Keyboard, Shortcuts, Add New, Command.
 <details>
 <summary><b>GNOME</b></summary>
 
-Settings, Keyboard, View and Customize Shortcuts, Custom Shortcuts. Add one with the
-command `swoop`, and more for `swoop voice` and `swoop stop` if you like. GNOME uses
+Run `swoop settings`, open Shortcuts, click a button and press the keys. GNOME uses
 Super+Space to switch keyboard layouts, so Super+Enter is a good choice.
 
 </details>
@@ -180,7 +179,9 @@ gnome-extensions enable swoop@inpriv.xyz
 | `swoop do open my downloads folder` | runs a task and follows it in the terminal |
 | `swoop do --here …` | the same without the bar; it asks for your OK in the terminal |
 | `swoop yes`, `swoop no` | answers when it asks for your OK |
+| `swoop undo` | takes back what the last task changed |
 | `swoop last` | shows what it did recently |
+| `swoop settings` | opens the settings |
 | `swoop update` | installs the newest version |
 
 [The website](https://swoop.inpriv.xyz/#commands) shows every command and what it prints.
@@ -193,6 +194,12 @@ while you talk.
 
 **Take the mouse back.** Move it and Swoop lets go at once. It carries on when
 you stop.
+
+**Undo a task.** Press Undo when it's done, type "undo", or run `swoop undo`. Swoop
+reads its own notes on the task, looks at the screen and goes backwards. Do it again
+to go one task further back. It asks first when the task is more than half an hour
+old. What was sent, paid or deleted for good stays that way, and Swoop tells you what
+it couldn't put back.
 
 ### It shows you, too
 
@@ -246,10 +253,18 @@ Two things to know before you use it:
 
 ## Settings and themes
 
-Everything lives in `~/.config/swoop/`:
+![The settings window. On the left the models page, on the right the five themes](docs/settings.png)
 
-- `config.toml` is written with comments the first time Swoop runs. `swoop config`
-  opens it.
+`swoop settings` opens a window for models, themes, shortcuts, limits, voice and your
+key. The sliders button in the bar opens it too. Every change is saved as you make it.
+
+On GNOME it sets the shortcuts for you. Other desktops keep them in their own config,
+so there it shows the lines to copy.
+
+The window edits plain files in `~/.config/swoop/` and leaves your comments and your
+own styles alone, so you can also change them by hand:
+
+- `config.toml` has every setting. `swoop config` opens it.
 - `instructions.md` holds your standing preferences, such as "Use Zen Browser.
   Reply to emails in Spanish."
 - `style.css` changes the look.
@@ -285,13 +300,16 @@ python3 draw.py 2560 1440
 
 ### Pick your models
 
+The settings window lists every model on OpenRouter that accepts images, with its
+price. In the file it looks like this:
+
 ```toml
 [models]
 fast = "deepseek/deepseek-v4.1-flash-1214"   # does the work
 smart = "google/gemini-3.6-flash"            # steps in when fast gets stuck or slow
 ```
 
-You can use any OpenRouter model that accepts images. Run `swoop bench` with a few names
+Run `swoop bench` with a few names
 to see which is quickest and most accurate from where you are.
 
 Models write positions in different ways. The first time you use one, Swoop shows it
@@ -350,6 +368,7 @@ sh tests/sway-session.sh /tmp/s1 &
 . tests/env.sh /tmp/s1
 python3 tests/scenarios.py
 python3 tests/app_scenarios.py
+python3 tests/settings.py
 
 # Updating, against a stand-in for GitHub
 python3 tests/update.py

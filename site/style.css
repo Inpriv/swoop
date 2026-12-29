@@ -136,6 +136,7 @@ ul{list-style:none;margin:0;padding:0}
 .term .out{margin-top:.9rem;font-family:Mono,ui-monospace,monospace;font-size:.92rem;line-height:1.7}
 .term .out:empty{display:none}
 .term pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}
+.term .pic{display:block;width:100%;height:auto;border-radius:.6rem}
 .typing .out,.typing .more{visibility:hidden}
 .quiet{color:#93a1ae}.good{color:#8fd694}.warn{color:#ffc629}.strong{font-weight:700}
 .term .row{display:grid;grid-template-columns:2.6rem 6.6rem 1fr;gap:0 .8rem}

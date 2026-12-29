@@ -45,6 +45,7 @@ pub struct Bar {
     clock: gtk::Label,
     mic: gtk::Button,
     stop: gtk::Button,
+    gear: gtk::Button,
     close: gtk::Button,
     pointer: Pointer,
     engine: Rc<Engine>,
@@ -104,7 +105,25 @@ fn stop_icon() -> gtk::DrawingArea {
     })
 }
 
-fn close_icon() -> gtk::DrawingArea {
+/// Two sliders. A cogwheel turns to mush at this size.
+fn settings_icon() -> gtk::DrawingArea {
+    icon(|cr| {
+        cr.set_line_width(1.8);
+        cr.set_line_cap(cairo::LineCap::Round);
+        for (y, knob) in [(6.3, 12.6), (13.7, 7.4)] {
+            for (from, to) in [(3.5, knob - 2.6), (knob + 2.6, 16.5)] {
+                cr.move_to(from, y);
+                cr.line_to(to, y);
+                cr.stroke()?;
+            }
+            cr.arc(knob, y, 2.4, 0.0, 2.0 * PI);
+            cr.stroke()?;
+        }
+        Ok(())
+    })
+}
+
+pub fn close_icon() -> gtk::DrawingArea {
     icon(|cr| {
         cr.set_line_width(1.8);
         cr.set_line_cap(cairo::LineCap::Round);
@@ -160,9 +179,10 @@ impl Bar {
         };
         let mic = button(mic_icon(), "Talk");
         let stop = button(stop_icon(), "Stop");
+        let gear = button(settings_icon(), "Settings");
         let close = button(close_icon(), "Close (Esc)");
         eye.area.set_margin_end(5);
-        for w in [eye.area.upcast_ref::<gtk::Widget>(), entry.upcast_ref(), status.upcast_ref(), clock.upcast_ref(), mic.upcast_ref(), stop.upcast_ref(), close.upcast_ref()] {
+        for w in [eye.area.upcast_ref::<gtk::Widget>(), entry.upcast_ref(), status.upcast_ref(), clock.upcast_ref(), mic.upcast_ref(), stop.upcast_ref(), gear.upcast_ref(), close.upcast_ref()] {
             bar.append(w);
         }
         frame.append(&bar);
@@ -182,7 +202,7 @@ impl Bar {
             .collect();
         let me = Rc::new(Self {
             pointer: Pointer::new(app),
-            window, bar, eye, entry, status, clock, mic, stop, close, engine, tx, user_css,
+            window, bar, eye, entry, status, clock, mic, stop, gear, close, engine, tx, user_css,
             shell: frame,
             card: RefCell::new(None),
             state: Cell::new(State::Hidden),
@@ -211,6 +231,8 @@ impl Bar {
         self.mic.connect_clicked(move |_| me.toggle_voice());
         let me = self.clone();
         self.stop.connect_clicked(move |_| me.stop());
+        let me = self.clone();
+        self.gear.connect_clicked(move |_| me.open_settings());
         let me = self.clone();
         self.close.connect_clicked(move |_| {
             me.key(gdk::Key::Escape);
@@ -426,10 +448,24 @@ impl Bar {
                 self.set(State::Input);
                 self.entry.set_placeholder_text(Some("Your answer"));
             }
-            Ui::Done { text, seconds, cost, steps } => {
+            Ui::Done { text, seconds, cost, steps, undo } => {
                 let cost = if cost >= 0.01 { format!("${cost:.2}") } else { format!("${cost:.4}") };
                 let meta = format!("{seconds:.1} s, {steps} step{}, {cost}", if steps == 1 { "" } else { "s" });
-                self.finish(&[label(&text, "title"), label(&meta, "meta")], &text);
+                let mut parts = vec![label(&text, "title").upcast()];
+                let meta = label(&meta, "meta");
+                if undo {
+                    meta.set_hexpand(true);
+                    let row = gtk::Box::builder().spacing(8).build();
+                    let b = gtk::Button::builder().label("Undo").valign(gtk::Align::Center).focus_on_click(false).build();
+                    let me = self.clone();
+                    b.connect_clicked(move |_| me.start("undo"));
+                    row.append(&meta);
+                    row.append(&b);
+                    parts.push(row.upcast());
+                } else {
+                    parts.push(meta.upcast());
+                }
+                self.finish(&parts, &text);
             }
             Ui::Stopped => {
                 self.done_with_followers();
@@ -448,7 +484,7 @@ impl Bar {
                     self.show_card(&[label("OpenRouter no longer accepts your key", "title"), label("Create a new one at openrouter.ai/keys and paste it below", "")]);
                     return self.set(State::Key);
                 }
-                self.finish(&[label(&text.replace('`', ""), "title")], &text);
+                self.finish(&[label(&text.replace('`', ""), "title").upcast()], &text);
             }
             Ui::Turn { .. } => {}
         }
@@ -458,9 +494,9 @@ impl Bar {
         self.followers.borrow_mut().clear();
     }
 
-    fn finish(self: &Rc<Self>, card: &[gtk::Label], text: &str) {
+    fn finish(self: &Rc<Self>, card: &[gtk::Widget], text: &str) {
         self.done_with_followers();
-        self.show_card(card);
+        self.fill_card(card);
         self.set(State::Resting);
         self.eye.blink();
         let marks = self.pointer.has_marks();
@@ -515,6 +551,24 @@ impl Bar {
         *self.monitor.borrow_mut() = place::monitor(&name);
         // Picks up edits, and colours rewritten by matugen, pywal and the like.
         self.user_css.load_from_string(&std::fs::read_to_string(config::style_path()).unwrap_or_default());
+    }
+
+    fn open_settings(self: &Rc<Self>) {
+        let mut c = std::process::Command::new(std::env::current_exe().unwrap_or_else(|_| "swoopd".into()));
+        c.arg("settings").stdin(std::process::Stdio::null());
+        // An ordinary window, so it does without what the bar needs.
+        for (ours, what) in [("SWOOP_SET_BACKEND", "GDK_BACKEND"), ("SWOOP_SET_RENDERER", "GSK_RENDERER")] {
+            if std::env::var_os(ours).is_some() {
+                c.env_remove(ours).env_remove(what);
+            }
+        }
+        match c.spawn() {
+            Ok(mut child) => {
+                std::thread::spawn(move || child.wait());
+                self.set(State::Hidden);
+            }
+            Err(e) => self.show_card(&[label(&format!("The settings could not open: {e}"), "title")]),
+        }
     }
 
     fn ask_for_key(self: &Rc<Self>) {
@@ -776,6 +830,7 @@ impl Bar {
         self.clock.set_visible(matches!(s, Working));
         self.stop.set_visible(matches!(s, Working | Steering | Confirming | Listening { working: true }));
         self.mic.set_visible(matches!(s, Input | Resting | Working | Listening { .. }));
+        self.gear.set_visible(matches!(s, Input | Key | Resting));
         self.close.set_visible(matches!(s, Input | Key | Resting | Listening { working: false }));
         let width = match s {
             Input | Key | Resting => 600,

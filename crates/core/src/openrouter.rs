@@ -100,6 +100,25 @@ enum Piece {
     End(Usage),
 }
 
+/// A model as OpenRouter lists it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Model {
+    pub id: String,
+    pub name: String,
+    /// Dollars for a million tokens in and out. None when it varies.
+    pub price: Option<(f64, f64)>,
+}
+
+fn model(v: &Value) -> Option<Model> {
+    let has = |k: &str, what: &str| v["architecture"][k].as_array().is_none_or(|a| a.iter().any(|m| m == what));
+    let id = v["id"].as_str()?;
+    if !has("input_modalities", "image") || !has("output_modalities", "text") {
+        return None;
+    }
+    let price = |k: &str| v["pricing"][k].as_str()?.parse::<f64>().ok().filter(|p| *p >= 0.0).map(|p| p * 1e6);
+    Some(Model { id: id.into(), name: v["name"].as_str().unwrap_or(id).into(), price: price("prompt").zip(price("completion")) })
+}
+
 impl Client {
     pub fn new(cfg: &Config, key: &str) -> anyhow::Result<Self> {
         let http = reqwest::Client::builder()
@@ -168,6 +187,20 @@ impl Client {
         }
         let v: Value = r.json().await.map_err(|e| e.to_string())?;
         Ok(v["data"]["limit_remaining"].as_f64())
+    }
+
+    /// Every model that can look at a picture and write an answer.
+    pub async fn models(&self) -> Result<Vec<Model>, String> {
+        let mut r = self.http.get(format!("{}/models?input_modalities=image&output_modalities=text&limit=1000", self.base)).timeout(Duration::from_secs(15));
+        if !self.key.is_empty() {
+            r = r.bearer_auth(&self.key);
+        }
+        let r = r.send().await.map_err(|e| network_error(&e))?;
+        if !r.status().is_success() {
+            return Err(explain(r.status().as_u16(), "", "").message);
+        }
+        let v: Value = r.json().await.map_err(|e| e.to_string())?;
+        Ok(v["data"].as_array().into_iter().flatten().filter_map(model).collect())
     }
 
     /// Starts a reply. If `hedge_after` passes without a first word, `backup`

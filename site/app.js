@@ -180,8 +180,10 @@ const COMMANDS = {
   key: { out: ['Create a key at https://openrouter.ai/keys. A small credit limit on it is a good idea.\nPaste it here (it stays hidden):\n', 'g:The key works.', ' Saved to ~/.config/swoop/key'], more: 'It is tried out before it is saved, and only you can read the file.' },
   doctor: { rows: [['ok', 'API key', 'works'], ['ok', 'Desktop', 'GNOME input, DP-1 2560x1440'], ['ok', 'Screenshots', '2560x1440 in 3 ms'], ['ok', 'Pointer', 'lands exactly where it should'], ['ok', 'Windows', '4 open, through GNOME'], ['note', 'Background', 'not running; it starts when you run `swoop`']], more: 'Start here when something is off. It also tests how well your models hit buttons. Whatever is marked “fix” comes with the way to fix it. This example is shortened.' },
   bench: { type: 'swoop bench google/gemini-3.6-flash', out: ['10 clicks per model. Times are from sending the screenshot until the click could run.\n\n', 'q:model  hits  click  1st word  cost'], more: 'Without a name it tests the models you use now. Name one or more, as written on openrouter.ai, to compare them before you switch.' },
-  config: { out: ['~/.config/swoop/config.toml\n\n', 'q:[models]\n', 'fast = "deepseek/deepseek-v4.1-flash-1214"\nsmart = "google/gemini-3.6-flash"'], more: 'Opens in your editor, or nano. Change the models here. What you save counts from the next task on.' },
+  settings: { pic: ['media/settings.jpg', 'The settings window on its Models page', 1170, 960], more: 'Pick models from the full list, change the colours, set limits and shortcuts. Every change is saved as you make it. The sliders button in the bar opens it too.' },
+  config: { out: ['~/.config/swoop/config.toml\n\n', 'q:[models]\n', 'fast = "deepseek/deepseek-v4.1-flash-1214"\nsmart = "google/gemini-3.6-flash"'], more: 'Opens in your editor, or nano. It holds every setting, with a comment on each. What you save counts from the next task on.' },
   update: { out: ['Swoop 0.4.0 is out. You have 0.3.3\nInstall it now? [Y/n] y\n', 'b:Building and installing it\n', 'g:Swoop is now 0.4.0'], more: 'swoop update -y doesn’t ask first. swoop update --check only looks.' },
+  undo: { out: ['q:  0.4s', '  Undoing: turn on dark mode\n', 'q:  1.1s', '  Clicking Light\n', 'q:  1.6s', 'g:  Light mode is back'], more: 'Works as a button on the result and by typing “undo” in the bar, too. Do it again to go one task further back. What was sent, paid or deleted for good stays that way, and Swoop says so.' },
   last: { out: ['b:open my downloads folder\n', '   1  open Files\n   1  key ctrl+l\n   1  type ~/Downloads\\n\n   1  done Your Downloads folder is open\n  Your Downloads folder is open ', 'q:(5.6 s, $0.0001)'], more: 'The last five tasks, with every line the model wrote. This list never leaves your computer.' },
   quit: { more: 'Prints nothing. Swoop starts by itself again the next time you use it.' },
   help: { out: ['Swoop drives your desktop with OpenRouter models.\n\n  swoop         open or close the bar\n  swoop voice   start or stop listening\n  swoop stop    stop whatever it is doing\n', 'q:  …'], more: 'swoop --version prints only the version.' },
@@ -218,6 +220,7 @@ function pick(b, quick) {
   again.type = 'button'; again.addEventListener('click', () => copy(line, again, typed));
   top.append(el('span', 'quiet', '$'), typed, again);
   if (c.see) out.append(barLike(c.see));
+  if (c.pic) { const i = el('img', 'pic'); [i.src, i.alt, i.width, i.height] = c.pic; out.append(i); }
   for (const [mark, what, how] of c.rows ?? []) { const r = el('div', 'row'); r.append(el('span', mark === 'ok' ? 'good' : 'warn', mark), el('span', '', what), el('span', '', how)); out.append(r); }
   if (c.out) { const p = el('pre'); for (const part of c.out) p.append(SHADE[part[0]] && part[1] === ':' ? el('span', SHADE[part[0]], part.slice(2)) : part); out.append(p); }
   term.replaceChildren(top, out, el('p', 'more', c.more)); term.classList.remove('typing');
@@ -379,10 +382,12 @@ const command = async (h, name) => {
   await h.mark(b.querySelector('code'), 'underline');
 };
 const TRICKS = [
-  [/^swoop +(do|voice|stop|yes|no|key|doctor|bench|config|update|last|quit|help)\b/, async (h, [, name]) => { await command(h, name); return 'This is what you get on your computer'; }],
+  [/^swoop +(do|voice|stop|yes|no|key|doctor|bench|settings|config|undo|update|last|quit|help)\b/, async (h, [, name]) => { await command(h, name); return 'This is what you get on your computer'; }],
   [/updat|upgrad|new(est)? version/, async h => { await command(h, 'update'); return 'One command does it. It asks first'; }],
   [/doctor|broken|problem|(not|n['’]?t) work/, async h => { await command(h, 'doctor'); return 'It looks at everything and says how to fix it'; }],
-  [/change .*model|which model|^models?\W*$/, async h => { await command(h, 'config'); return 'Any OpenRouter model that reads images. Change it here'; }],
+  [/change .*model|which model|^models?\W*$/, async h => { await command(h, 'settings'); return 'Any OpenRouter model that reads images. Pick it in the settings'; }],
+  [/\bundo|take .*back|revert/, async h => { await command(h, 'undo'); return 'One word takes the last task back'; }],
+  [/settings?|preferences|config/, async h => { await command(h, 'settings'); return 'There is a window for all of it'; }],
   [/command|terminal|\bcli\b|console|shell|what can i (type|do)/, async h => { await h.find($('#h-commands'), 'Finding the commands', .2); await h.mark($('#h-commands'), 'underline'); return 'All of them are here. Pick one to see what you get'; }],
   [/example|\btasks?\b|what .*(ask|say|try|tell)/, async h => { await h.find($('.asked'), 'Finding some examples', .3); await h.mark($('#h-tasks'), 'underline'); return 'Use your own words. These are only ideas'; }],
   [/catp|mocha/, wear('catppuccin')], [/gruv/, wear('gruvbox')], [/nord/, wear('nord')], [/ros[eé]|pine/, wear('rose-pine')],

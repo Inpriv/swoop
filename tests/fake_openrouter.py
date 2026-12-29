@@ -73,6 +73,14 @@ class H(BaseHTTPRequestHandler):
         self.send_response(code); self.send_header("content-type", "application/json")
         self.send_header("content-length", str(len(b))); self.end_headers(); self.wfile.write(b)
     def do_GET(self):
+        if "/models" in self.path:
+            m = lambda id, name, p, c, i=("text", "image"): {"id": id, "name": name, "architecture": {"input_modalities": i, "output_modalities": ["text"]}, "pricing": {"prompt": p, "completion": c}}
+            return self.js(200, {"data": [
+                m("deepseek/deepseek-v4.1-flash-1214", "DeepSeek: V4.1 Flash", "0.0000001", "0.0000004"),
+                m("google/gemini-3.6-flash", "Google: Gemini 3.6 Flash", "0.0000003", "0.0000025"),
+                m("someone/words-only", "Words Only", "0", "0", ["text"]),
+                m("example/large", "Example: Large", "0.000003", "0.000015"), m("example/free:free", "Example: Free", "0", "0"), m("example/auto", "Example: Auto", "-1", "-1"),
+            ] + [m(f"example/filler-{i}", f"Example: Filler {i}", "0.000001", "0.000002") for i in range(200)]})
         ok = self.headers.get("authorization") == "Bearer sk-test"
         self.js(200 if ok else 401, {"data": {"limit_remaining": 4.2}} if ok else {"error": {"message": "bad key"}})
     def do_POST(self):

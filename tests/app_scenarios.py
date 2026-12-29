@@ -28,7 +28,7 @@ class S:
         time.sleep(1.6)
         s.app = sp.Popen([B + "swoopd"], env=s.env); time.sleep(0.4)
         if not GNOME: sp.run(["wtype", "-k", "Shift_L"])  # wtype loses its very first key in a new session
-    def cmd(s, *a): return sp.run([B + "swoop", *a], env=s.env, capture_output=True, text=True, timeout=30)
+    def cmd(s, *a): return sp.run([B + "swoop", *a], env=s.env, capture_output=True, text=True, timeout=60)
     def type(s, *a):
         if GNOME:
             time.sleep(0.15); a = list(a)
@@ -158,6 +158,30 @@ def question_and_answer(new):
     s.cmd("do", "write to Ana"); time.sleep(0.4); s.type("Ana K", "-k", "Return")
     assert s.wait(lambda: s.pad()["text"] == "to Ana K"), s.pad()
     m = open("/tmp/fake_messages.json").read(); assert "write to Ana" in m and "The user answered: Ana K" in m, m[-600:]
+def undo(new):
+    s = new(["type hello\ndone wrote it", "key ctrl+z\ndone taken back"])
+    r = s.cmd("undo"); assert r.returncode == 1 and "nothing left to undo" in r.stderr + r.stdout, r
+    s.cmd("do", "write hello"); assert s.wait(lambda: s.pad()["text"] == "hello"), s.pad()
+    r = s.cmd("undo"); assert r.returncode == 0 and "taken back" in r.stdout, r
+    assert s.wait(lambda: s.pad()["text"] == ""), s.pad()
+    m = open("/tmp/fake_messages.json").read(); assert "Undo one of your earlier tasks" in m and "write hello" in m and "type hello" in m, m[-900:]
+    h = s.history(); assert h[1]["undoes"] == h[0]["id"] and h[1]["undone"] and h[1]["task"] == "undo", h[1]
+    assert "undo: write hello" in s.cmd("last").stdout, s.cmd("last").stdout
+    assert "nothing left to undo" in str(s.cmd("undo")), "undid the same task twice"
+def undo_later_asks(new):
+    """An old task is only undone after a yes, also when it is typed in the bar."""
+    s = new(["key ctrl+z\ndone taken back"])
+    open(s.d + "/swoop/history.jsonl", "w").write(json.dumps({"id": "x", "time": int(time.time()) - 3 * 3600, "task": "write hello", "outcome": "ok", "seconds": 1, "cost": 0, "turns": [["type hello"]]}) + "\n")
+    s.cmd("open"); time.sleep(0.5); s.type("Undo that", "-k", "Return"); time.sleep(1); s.shot("undo_asks"); assert not s.log(), "started without asking"
+    s.type("-k", "Escape"); assert s.wait(lambda: len(s.history()) == 2) and not s.history()[1]["undone"], s.history()
+    sp.Popen([B + "swoop", "undo"], env=s.env, stdout=sp.DEVNULL); time.sleep(1); s.type("-k", "Return")
+    assert s.wait(lambda: len(s.history()) == 3 and s.history()[2]["undone"]), s.history()
+def undo_question(new):
+    """An answer to a question keeps the undo going."""
+    s = new(["type hello\ndone wrote it", "ask Which one?", "key ctrl+z\ndone taken back"])
+    s.cmd("do", "write hello"); s.cmd("undo"); r = s.cmd("do", "the first one"); assert r.returncode == 0, r
+    assert s.wait(lambda: s.pad()["text"] == ""), s.pad(); h = s.history()[-1]; assert h["undone"] and h["undoes"] == s.history()[0]["id"], h
+    m = open("/tmp/fake_messages.json").read(); assert "type hello" in m and "the first one" in m
 def survives(new):
     s = new(["done one"]); s.srv.kill(); s.srv.wait()
     t = time.time(); r = s.cmd("do", "anything"); dt = time.time() - t

@@ -8,6 +8,7 @@ use crate::fit;
 use crate::image::{Encoder, Frame, Rect, Thumb};
 use crate::keys;
 use crate::learn;
+use crate::undo::{self, Past};
 use crate::openrouter::{Client, Reply, StreamEvent};
 use crate::prompt::{self, Coords, Prompt, Said, Turn};
 use crate::takeover::{self, Takeover};
@@ -66,7 +67,7 @@ pub enum Ui {
     /// The bar is about to be in the way of a click.
     Dodge,
     Turn { ttft_ms: u64, turn_ms: u64, look_ms: u64, model: String, provider: String },
-    Done { text: String, seconds: f64, cost: f64, steps: u32 },
+    Done { text: String, seconds: f64, cost: f64, steps: u32, undo: bool },
     Stopped,
     Error { text: String },
 }
@@ -149,7 +150,7 @@ struct Worker {
     earlier: Vec<String>,
     last_task: Option<Instant>,
     /// The task and question the user is about to answer.
-    question: Option<(String, String)>,
+    question: Option<(Task0, String)>,
     /// Keys and buttons currently down, released if anything goes wrong.
     held: Vec<Held>,
     /// The screen never settled last time (a video, say), so wait less.
@@ -160,6 +161,13 @@ struct Worker {
 enum Held {
     Key(u16),
     Button(Button),
+}
+
+/// What a task was, kept while its question waits for an answer.
+struct Task0 {
+    title: String,
+    text: String,
+    undoes: Option<Past>,
 }
 
 /// Why a turn stopped early.
@@ -194,6 +202,9 @@ struct Obs {
 /// State for one task.
 struct Task {
     text: String,
+    /// The user's own words, for the log.
+    title: String,
+    undoes: Option<Past>,
     id: String,
     start: Instant,
     custom: String,
@@ -288,15 +299,28 @@ impl Worker {
             self.earlier.clear();
             self.question = None;
         }
-        let brief = match self.question.take() {
-            Some((task, q)) => format!("{task}\nYou asked: {q}\nThe user answered: {text}"),
-            None => text.clone(),
+        let (title, brief, undoes) = match self.question.take() {
+            _ if undo::wants(&text) => match undo::last() {
+                Some(p) => ("undo".to_string(), p.brief(), Some(p)),
+                None => {
+                    (self.ui)(Ui::Error { text: "There is nothing left to undo. Swoop can only undo what it did itself".into() });
+                    return None;
+                }
+            },
+            Some((t, q)) => {
+                let said = |s: &str| format!("{s}\nYou asked: {q}\nThe user answered: {text}");
+                (if t.undoes.is_some() { t.title.clone() } else { said(&t.title) }, said(&t.text), t.undoes)
+            }
+            None => (text.clone(), text.clone(), None),
         };
+        let first_try = undoes.as_ref().filter(|_| undo::wants(&text)).map(Past::question);
         let output = self.desk().screen().name;
         (self.ui)(Ui::Started { task: text.clone(), output });
         self.takeover.set_active(self.cfg.safety.yield_to_mouse);
         let mut task = Task {
             text: brief,
+            title,
+            undoes,
             id: format!("swoop-{:x}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64)),
             start,
             custom: std::fs::read_to_string(config::instructions_path()).unwrap_or_default(),
@@ -310,7 +334,13 @@ impl Worker {
             zoom: None,
             report: vec![],
         };
-        let result = self.steps(&client, &mut task);
+        let result = match first_try {
+            Some(q) => {
+                (self.ui)(Ui::Action { text: format!("Undoing: {}", task.undoes.as_ref().unwrap().title()) });
+                q.map_or(Ok(()), |q| self.permission(&q, false)).and_then(|_| self.steps(&client, &mut task))
+            }
+            None => self.steps(&client, &mut task),
+        };
         self.release_all();
         if let Some((_, d)) = &mut self.desk {
             let _ = d.sync();
@@ -328,6 +358,9 @@ impl Worker {
         let cost = *task.cost.lock().unwrap();
         let steps = task.turns.len() as u32;
         let seconds = task.start.elapsed().as_secs_f64();
+        let did: Vec<String> = task.turns.iter().flat_map(|u| u.said.iter().map(|s| prompt::line(s, Coords::Norm))).collect();
+        let undo = task.undoes.is_none() && undo::changed(&did);
+        let undone = matches!(result, Err(Halt::Finished(_)));
         let mut outcome = String::new();
         let mut next = None;
         match result {
@@ -335,16 +368,16 @@ impl Worker {
             Err(Halt::Finished(t)) => {
                 let t = if t.is_empty() { "Done".to_string() } else { t };
                 outcome = t.clone();
-                (self.ui)(Ui::Done { text: t, seconds, cost, steps });
+                (self.ui)(Ui::Done { text: t, seconds, cost, steps, undo });
             }
             Err(Halt::Ask(q)) => {
                 outcome = format!("asked: {q}");
-                self.question = Some((task.text.clone(), q.clone()));
+                self.question = Some((Task0 { title: task.title.clone(), text: task.text.clone(), undoes: task.undoes.clone() }, q.clone()));
                 (self.ui)(Ui::Ask { text: q });
             }
             Err(Halt::Declined) => {
                 outcome = "the user declined a step".into();
-                (self.ui)(Ui::Done { text: "Okay, I left that alone".into(), seconds, cost, steps });
+                (self.ui)(Ui::Done { text: "Okay, I left that alone".into(), seconds, cost, steps, undo });
             }
             Err(Halt::Steer(t)) => next = Some(t),
             Err(Halt::Error(e)) => {
@@ -358,8 +391,9 @@ impl Worker {
                 (self.ui)(Ui::Stopped);
             }
         }
-        self.log(&task, &outcome, seconds);
-        self.earlier.push(format!("- {} -> {outcome}", task.text));
+        self.log(&task, &outcome, seconds, undone);
+        let what = task.undoes.as_ref().map_or(task.title.clone(), |p| format!("undo “{}”", p.title()));
+        self.earlier.push(format!("- {what} -> {outcome}"));
         let n = self.earlier.len();
         self.earlier.drain(..n.saturating_sub(5));
         next
@@ -1309,7 +1343,7 @@ impl Worker {
     }
 
     /// One JSON line per task, for `swoop last`. No screenshots are kept.
-    fn log(&self, t: &Task, outcome: &str, seconds: f64) {
+    fn log(&self, t: &Task, outcome: &str, seconds: f64, undone: bool) {
         use std::io::Write;
         use std::os::unix::fs::OpenOptionsExt;
         let dir = config::state_dir();
@@ -1319,7 +1353,12 @@ impl Worker {
             let _ = std::fs::rename(&path, dir.join("history.old.jsonl"));
         }
         let turns: Vec<_> = t.turns.iter().map(|u| u.said.iter().map(|s| prompt::line(s, Coords::Norm)).collect::<Vec<_>>()).collect();
-        let v = serde_json::json!({ "task": t.text, "outcome": outcome, "seconds": seconds, "cost": *t.cost.lock().unwrap(), "turns": turns });
+        let mut v = serde_json::json!({ "id": t.id, "time": undo::now(), "task": t.title, "outcome": outcome, "seconds": seconds, "cost": *t.cost.lock().unwrap(), "turns": turns });
+        if let Some(p) = &t.undoes {
+            v["undoes"] = p.key.clone().into();
+            v["undoes_task"] = p.title().into();
+            v["undone"] = undone.into();
+        }
         if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).mode(0o600).open(path) {
             let _ = writeln!(f, "{v}");
         }
