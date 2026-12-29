@@ -217,6 +217,21 @@ Seven colours restyle everything, so matugen or pywal can write them for you:
 @define-color swoop_card #cdd6f4;
 ```
 
+### Wallpapers
+
+![Five wallpapers of the same hills at sunset, in Swoop, Catppuccin, Gruvbox, Nord and Rosé Pine colours](docs/wallpapers.png)
+
+The backgrounds from the film are in [`wallpapers`](wallpapers), in 4K, one per theme:
+[Swoop](wallpapers/swoop.jpg), [Catppuccin](wallpapers/catppuccin.jpg),
+[Gruvbox](wallpapers/gruvbox.jpg), [Nord](wallpapers/nord.jpg) and
+[Rosé Pine](wallpapers/rose-pine.jpg). A small script draws them, so you can make
+your own size or add your own four colours:
+
+```sh
+cd wallpapers
+python3 draw.py 2560 1440
+```
+
 ### Pick your models
 
 ```toml
@@ -255,6 +270,7 @@ Start with `swoop doctor`. After that:
 | `crates/cli` | the `swoop` command |
 | `packaging` | PKGBUILD, desktop files, systemd unit, udev rule |
 | `tests` | end-to-end tests that drive the real programs |
+| `wallpapers` | the five backgrounds and the script that draws them |
 
 A few choices do most of the work. A click costs about 8 tokens as a text line,
 against 50 or so as a JSON tool call. The prompt only ever grows at the end, so
