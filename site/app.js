@@ -223,7 +223,7 @@ function hands(me) {
     click: (el, text) => step(text, async () => {
       const [x, y] = await glide(el); check(me);
       const p = $('#pulse'); p.style.left = x - 27 + 'px'; p.style.top = y - 27 + 'px';
-      p.classList.remove('go'); p.offsetWidth; p.classList.add('go');
+      p.classList.remove('click'); p.offsetWidth; p.classList.add('click');
       el.click(); await sleep(180);
     }),
     mark: (el, shape) => step('Pointing it out', async () => { pointer.style.opacity = 0; clear.push(mark(el, shape)); await sleep(calm.matches ? 0 : 380); }),
