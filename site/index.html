@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Swoop: tell your desktop what to do</title>
+<meta name="description" content="A fast desktop agent for Arch Linux. Type or say what you want, and Swoop looks at the screen, moves the mouse and presses the keys. Runs on any OpenRouter model that reads images.">
+<link rel="canonical" href="https://swoop.inpriv.xyz/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://swoop.inpriv.xyz/">
+<meta property="og:title" content="Swoop: tell your desktop what to do">
+<meta property="og:description" content="A fast desktop agent for Arch Linux, on any OpenRouter model that reads images. Free and open source.">
+<meta property="og:image" content="https://swoop.inpriv.xyz/media/share.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#1a273a">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" type="module"></script>
+</head>
+<body>
+<a class="skip" href="#install">Skip to install</a>
+
+<main>
+<div class="stage" id="top">
+  <canvas id="scene" aria-hidden="true"></canvas>
+
+  <section class="hero">
+    <h1><svg class="wordmark" viewBox="0 0 985 270" role="img" aria-label="Swoop"><path class="letters" d="M94.7 215.3Q75.4 215.3 58.2 211.9Q41.1 208.5 28 200.7Q14.9 192.9 7.5 180.1Q-0 167.2 -0 148.6Q-0 147.5 0.1 146.1Q0.1 144.7 0.3 143.6H52.3Q52.2 144.5 52.1 145.9Q52 147.2 52 148.2Q52 157.6 56.9 163.5Q61.8 169.3 70.9 171.9Q80 174.5 91.9 174.5Q98.4 174.5 104.1 173.9Q109.8 173.2 114.3 171.8Q118.9 170.4 122.3 168.1Q125.6 165.9 127.3 162.7Q129.1 159.5 129.1 155.4Q129.1 148.3 123.8 143.9Q118.6 139.5 109.7 136.4Q100.8 133.3 89.6 130.7Q78.5 128.2 66.6 125.1Q54.7 122.1 43.5 117.5Q32.4 112.9 23.5 106.1Q14.6 99.2 9.4 88.9Q4.1 78.5 4.1 63.9Q4.1 47.5 11 35.8Q17.9 24 30.1 16.5Q42.3 9.1 58.2 5.5Q74.1 2 92.2 2Q109.8 2 125.3 5.6Q140.9 9.2 152.8 16.8Q164.7 24.4 171.5 36.1Q178.3 47.7 178.4 63.8V67.4H127V65.4Q127 58.5 123.2 53.1Q119.3 47.8 111.8 44.7Q104.3 41.5 93.3 41.5Q82.3 41.5 74.6 43.7Q66.8 45.8 62.9 49.8Q58.9 53.7 58.9 59Q58.9 65.5 64.1 69.8Q69.4 74.1 78.3 77Q87.2 80 98.3 82.5Q109.5 85 121.4 88Q133.3 90.9 144.4 95.3Q155.6 99.6 164.5 106.3Q173.4 113.1 178.6 123Q183.9 132.9 183.9 147Q183.9 171.4 172.3 186.5Q160.7 201.6 140.6 208.5Q120.4 215.3 94.7 215.3ZM249.3 211.7 196.3 53.6H248.6L265.3 119Q266.8 124.2 268.4 131.4Q270 138.7 271.7 145.6Q273.3 152.6 274.4 157.1H276.4Q278.1 150.5 279.7 143.6Q281.3 136.6 282.9 130.1Q284.5 123.7 285.6 118.8L301.9 53.6H352.2L368.7 119.1Q369.9 123.3 371.5 130.1Q373 137 374.8 144.2Q376.6 151.4 377.8 157.1H379.8Q380.9 152.2 382.5 145.4Q384.1 138.7 385.8 131.7Q387.5 124.8 388.7 119.5L405.6 53.6H453.2L400.2 211.7H350.9L334.6 148.3Q333.2 143 331.5 136.2Q329.8 129.4 328.2 122.7Q326.7 116.1 325.7 111.3H324.2Q323.7 114.6 322.4 120.3Q321.1 126 319.4 133.2Q317.6 140.3 315.4 148.2L298.6 211.7ZM825.8 267.5V53.6H866.1L870.2 75.4H872.3Q880.4 62.1 892.9 56.1Q905.3 50 920.6 50Q940.9 50 955.4 58.9Q969.9 67.9 977.8 86.3Q985.6 104.7 985.6 133Q985.6 160.8 977.7 179.1Q969.8 197.4 955.4 206.4Q941 215.3 921.6 215.3Q912.1 215.3 903.6 213.3Q895.2 211.2 888.5 206.7Q881.7 202.3 876.9 195.5H875V267.5ZM905.3 177Q916.5 177 923.2 172.5Q930 167.9 932.9 159.3Q935.9 150.6 935.9 138V127.4Q935.9 114.7 932.9 106Q930 97.2 923.2 92.8Q916.5 88.3 905.3 88.3Q894.6 88.3 887.8 93.4Q881 98.4 877.8 107.6Q874.6 116.8 874.6 129.1V136.1Q874.6 145.2 876.4 152.7Q878.2 160.2 881.9 165.6Q885.6 171 891.4 174Q897.3 177 905.3 177Z"/><g class="eye" data-r="66.2"><clipPath id="wc0"><circle cx="544.7" cy="132.7" r="59.1"/></clipPath><circle class="ball" cx="544.7" cy="132.7" r="66.2"/><circle class="glint" cx="536.7" cy="124.7" r="13.2"/><g clip-path="url(#wc0)"><rect class="lid up" x="469.5" y="57.5" width="150.3" height="116.3"/><rect class="lid down" x="469.5" y="125.0" width="150.3" height="82.8"/></g><circle class="ring" cx="544.7" cy="132.7" r="66.2" stroke-width="35.4"/></g><g class="eye" data-r="66.2"><clipPath id="wc1"><circle cx="715.9" cy="132.7" r="59.1"/></clipPath><circle class="ball" cx="715.9" cy="132.7" r="66.2"/><circle class="glint" cx="708.0" cy="124.7" r="13.2"/><g clip-path="url(#wc1)"><rect class="lid up" x="640.7" y="57.5" width="150.3" height="116.3"/><rect class="lid down" x="640.7" y="125.0" width="150.3" height="82.8"/></g><circle class="ring" cx="715.9" cy="132.7" r="66.2" stroke-width="35.4"/></g></svg></h1>
+    <p class="tag">Tell your desktop what to do.</p>
+    <p class="lead">Type it or say it. Swoop looks at your screen, moves the mouse and presses the keys. Made for Arch Linux, and it runs on any OpenRouter model that reads images.</p>
+    <p class="go"><a class="button" href="#install">Install Swoop</a> <a class="button plain" href="https://github.com/Inpriv/swoop">Source on GitHub</a></p>
+  </section>
+
+  <section class="speed" aria-labelledby="h-speed">
+    <div class="speed-text">
+      <h2 id="h-speed">It starts before the model finishes</h2>
+      <p>The model answers in short lines. Each line runs the moment it is complete, while the next one is still being written.</p>
+    </div>
+    <div class="sync">
+      <figure class="screen">
+        <video id="demo" src="/media/demo.mp4" poster="/media/demo.jpg" width="1440" height="876" muted loop playsinline preload="metadata" aria-label="Swoop fills in a train search, sorts by price, boxes the departure time, circles the fare and says which train to take"></video>
+      </figure>
+      <div class="words">
+        <h3>What the model is writing</h3>
+        <pre id="stream" aria-label="The model's lines, as they arrive"></pre>
+      </div>
+    </div>
+    <p class="small">A real recording at normal speed, on a made-up train site. The words on the side are timed exactly as Swoop received them. The replies were scripted for filming.</p>
+  </section>
+</div>
+
+<section class="points" aria-labelledby="h-points">
+  <h2 id="h-points">It shows you, too</h2>
+  <p class="big">Ask where something is. It can circle <b data-mark="circle">the price</b> for you, put a box around <b data-mark="box">the button</b> you need or underline <b data-mark="underline">the sentence</b> you were looking for. An icon <b class="icon" data-mark="square"><svg viewBox="0 0 28 28" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M18 18l7 7"/></svg></b> gets a square, and something tiny gets an arrow. <b class="dot" data-mark="arrow"></b></p>
+  <p class="note">The model picks the mark. Swoop measures the thing on your screen, so the line goes around all of it.</p>
+</section>
+
+<section class="asks" id="safety" aria-labelledby="h-asks">
+  <h2 id="h-asks">It asks first</h2>
+  <div class="asks-body">
+    <div>
+      <p class="big">When the bar turns this colour, Swoop has stopped and is waiting for you.</p>
+      <p>That happens before anything that sends, deletes, pays or posts, and before every shell command. The model is told to ask, and Swoop checks button names itself in case the model forgets.</p>
+      <p>Move your mouse and it lets go at once.</p>
+    </div>
+    <div class="letter" role="group" aria-label="A pretend email to try it on">
+      <p><span>To</span> Ana Ferreira</p>
+      <p><span>Subject</span> Tide times for the weekend</p>
+      <p class="body" id="mail">Hi Ana, high water is at 15:52 on Saturday. Come at low water for photos. See you on the beach!</p>
+      <button type="button" id="send">Send</button>
+    </div>
+    <div class="know">
+      <h3>Know this before you use it</h3>
+      <p id="privacy">Pictures of your screen go to OpenRouter and to the model's provider. By default, Swoop only uses providers that say they don't collect data. It never saves the pictures to disk.</p>
+      <p>No agent is immune to being tricked. A web page can still try to mislead it, so stay nearby when it is in your mail or your bank.</p>
+      <p>A task stops by itself after 80 steps or $0.50.</p>
+    </div>
+  </div>
+</section>
+
+<div class="pair">
+<section class="themes" id="themes" aria-labelledby="h-themes">
+  <div class="themes-text">
+    <h2 id="h-themes">Make it match your setup</h2>
+    <p>Seven colours restyle all of Swoop, so matugen or pywal can write them for you. Pick one here and this page changes with it.</p>
+  </div>
+  <div class="swatches" role="group" aria-label="Theme"></div>
+  <div class="save">
+    <p>The hills are drawn to fit any screen, however wide.</p>
+    <button type="button" class="button" id="save">Save this wallpaper</button>
+    <p class="small">Or take the 4K files: <a href="/wallpapers/swoop.jpg" download>Swoop</a>, <a href="/wallpapers/catppuccin.jpg" download>Catppuccin</a>, <a href="/wallpapers/gruvbox.jpg" download>Gruvbox</a>, <a href="/wallpapers/nord.jpg" download>Nord</a>, <a href="/wallpapers/rose-pine.jpg" download>Rosé Pine</a>.</p>
+  </div>
+</section>
+
+<section class="film" id="film" aria-labelledby="h-film">
+  <div>
+    <h2 id="h-film">See it in 43 seconds</h2>
+    <p>Best with the sound on. Everything on the desktop is really Swoop. Only the model's replies were scripted.</p>
+  </div>
+  <video id="movie" src="/film.mp4" poster="/media/film.jpg" width="1920" height="1080" controls playsinline preload="none"></video>
+</section>
+
+</div>
+
+<section class="install" id="install" aria-labelledby="h-install">
+  <h2 id="h-install">Install it</h2>
+  <div class="cols">
+    <div class="how">
+      <p>On Arch, build the package from source:</p>
+      <div class="cmd"><pre id="cmd-install"><code>git clone https://github.com/Inpriv/swoop
+cd swoop/packaging
+makepkg -si</code></pre></div>
+      <p>Then add your <a href="https://openrouter.ai/keys">OpenRouter key</a> and let it check itself:</p>
+      <div class="cmd"><pre><code>swoop key
+swoop doctor
+swoop bench</code></pre></div>
+      <p>Replug your mouse or reboot once. That lets Swoop notice when you take over. Put a credit limit on the key, too.</p>
+    </div>
+
+    <div class="keys" id="keys">
+      <h3>Bind it to a key</h3>
+      <div class="tabs" role="tablist" aria-label="Desktop"></div>
+      <div class="cmd"><pre id="keymap" role="tabpanel" tabindex="0"><code></code></pre></div>
+      <h3>From the terminal</h3>
+      <dl>
+        <dt>swoop</dt><dd>opens or closes the bar</dd>
+        <dt>swoop voice</dt><dd>listens until you pause</dd>
+        <dt>swoop stop</dt><dd>stops right now</dd>
+        <dt>swoop do <i>task</i></dt><dd>runs a task and follows it here</dd>
+      </dl>
+    </div>
+
+    <div class="where" id="where">
+      <h3>Where it works</h3>
+      <table>
+        <tr data-desk="sway"><th scope="row">Sway</th><td><span>All tests pass</span></td></tr>
+        <tr data-desk="x11"><th scope="row">X11</th><td><span>Tested on Openbox</span></td></tr>
+        <tr data-desk="plasma5"><th scope="row">Plasma 5.27</th><td><span>Works, but can't type accented letters</span></td></tr>
+        <tr data-desk="plasma6"><th scope="row">Plasma 6</th><td><span>Written for it, not tried yet</span></td></tr>
+        <tr data-desk="hyprland"><th scope="row">Hyprland, niri, river, Wayfire, labwc</th><td><span>Same protocols as Sway, not tried yet</span></td></tr>
+        <tr data-desk="gnome"><th scope="row">GNOME on Wayland</th><td><span>Not supported</span></td></tr>
+      </table>
+      <p>Swoop is new. So far it has been tested against a stand-in that reads the real screen, not with live models. If you try it, <a href="https://github.com/Inpriv/swoop/issues">tell us how it went</a>.</p>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <p>Swoop is free and open source under the MIT licence. It is an independent project by <a href="https://inpriv.xyz">Inpriv</a>, inspired by OpenAI's Skydive and not affiliated with OpenAI or OpenRouter.</p>
+  <p><a href="https://github.com/Inpriv/swoop">GitHub</a> <a href="https://github.com/Inpriv/swoop/issues">Report a problem</a> <a href="https://github.com/Inpriv/swoop/tree/main/wallpapers">Wallpapers</a></p>
+</footer>
+
+<div id="marks" aria-hidden="true"><svg></svg></div>
+<svg id="pointer" viewBox="0 0 44 44" aria-hidden="true"><path d="M4 3C15 8 26 13 34 18.500 28 19.500 22.500 21 19.500 23.500 17.500 26.500 16 31 14.500 37 10 26 6.500 15 4 3z"/></svg>
+<div id="pulse" aria-hidden="true"></div>
+
+<div id="swoop" class="open" role="region" aria-label="Try Swoop on this page">
+  <div class="card" id="card" hidden aria-live="polite"></div>
+  <div class="tries" id="tries"></div>
+  <form class="bar" id="bar">
+    <svg class="head" viewBox="0 0 58 58" aria-hidden="true"><path class="mask" d="M10.500 21.500C9.500 35.500 11.500 45.500 7.500 59H27.500C26.500 47.500 37.500 46.500 44.500 35.500 47.500 29.500 52.500 25.500 57.500 24.500 51.500 21.500 47.500 17.500 42.500 13 32.500 5.500 12.500 6.500 10.500 21.500z"/><g class="eye" data-r="12.6"><clipPath id="bc"><circle cx="28.500" cy="26.500" r="13"/></clipPath><circle class="ball" cx="28.500" cy="26.500" r="12.600"/><circle class="glint" cx="28.500" cy="26.500" r="2.600"/><g clip-path="url(#bc)"><rect class="lid up" x="14" y="12" width="29" height="19"/><rect class="lid down" x="14" y="29" width="29" height="12"/></g><circle class="ring" cx="28.500" cy="26.500" r="12.600" stroke-width="3.100"/></g></svg>
+    <input id="ask" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go" placeholder="Tell this page what to do" aria-label="Tell this page what to do">
+    <output id="status" hidden></output>
+    <span id="clock" hidden></span>
+    <button type="button" id="stop" hidden aria-label="Stop"><i></i></button>
+    <button type="submit" id="run" aria-label="Go"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h11M10.500 5l5 5-5 5"/></svg></button>
+  </form>
+</div>
+</body>
+</html>

@@ -14,6 +14,8 @@
   <a href="#what-keeps-it-safe">Safety</a> &nbsp;&nbsp;
   <a href="#settings-and-themes">Settings</a> &nbsp;&nbsp;
   <a href="#how-it-works">How it works</a> &nbsp;&nbsp;
+  <a href="https://swoop.inpriv.xyz">Website</a>
+  &nbsp;&nbsp;
   <a href="https://cdn.jsdelivr.net/gh/Inpriv/swoop@main/docs/film.mp4">Watch the film</a>
 </p>
 
