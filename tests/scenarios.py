@@ -114,6 +114,12 @@ def retry():
 def cut_off():
     o, p, _, _ = run([{"text": "type first part, then more text that never comes", "cut": 20}, "type  resumed\ndone ok"])
     assert p["text"] == "first part, the resumed", f"{p}\n{o}"
+def must_think():
+    """A model that refuses to run without thinking gets the least it accepts, and is refused only once."""
+    for model, refused, effort in [("acme/thinker", ["none"], "minimal"), ("acme/deep-thinker", ["none", "minimal"], "low")]:
+        o, pad, log, _ = run(["type hi", "done ok"], cfg=f'[models]\nfast = "{model}"\nfast_effort = "none"')
+        assert pad["text"] == "hi" and [l["refused"] for l in log if "refused" in l] == refused, (o, log)
+        assert {l["effort"]["effort"] for l in log if "reply" in l and l["model"] == model} == {effort}, log
 def bad_key():
     os.environ["OPENROUTER_API_KEY"] = "sk-bad"
     try:

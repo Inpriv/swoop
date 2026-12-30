@@ -5,7 +5,8 @@ use crate::config::Config;
 use crossbeam_channel::{Receiver, Sender};
 use futures_util::StreamExt;
 use serde_json::{json, Value};
-use std::sync::OnceLock;
+use std::collections::BTreeMap;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 pub fn runtime() -> &'static tokio::runtime::Runtime {
@@ -331,19 +332,29 @@ impl Client {
             "usage": { "include": true },
             "provider": self.provider,
         });
-        if !r.effort.is_empty() {
-            body["reasoning"] = json!({ "effort": r.effort });
+        let mut effort = r.effort.clone();
+        if let Some(least) = THINKS.lock().unwrap().get(&r.model).filter(|_| effort == "none" || effort == "minimal") {
+            effort = least.to_string();
         }
-        let resp = self.post("/chat/completions").json(&body).send().await.map_err(|e| Failure {
-            message: network_error(&e),
-            retry: true,
-            other_model: false,
-        })?;
-        let status = resp.status().as_u16();
-        if status != 200 {
+        let resp = loop {
+            if !effort.is_empty() {
+                body["reasoning"] = json!({ "effort": effort });
+            }
+            let resp = self.post("/chat/completions").json(&body).send().await.map_err(|e| Failure {
+                message: network_error(&e),
+                retry: true,
+                other_model: false,
+            })?;
+            let status = resp.status().as_u16();
+            if status == 200 {
+                break resp;
+            }
             let text = resp.text().await.unwrap_or_default();
-            return Err(explain(status, &text, &r.model));
-        }
+            let Some(more) = think_more(status, &text, &effort) else { return Err(explain(status, &text, &r.model)) };
+            log::info!("{} doesn't take thinking \"{effort}\", trying \"{more}\"", r.model);
+            THINKS.lock().unwrap().insert(r.model.clone(), more);
+            effort = more.into();
+        };
         let send = |p| out.send((i, Ok(p))).is_ok();
         let mut body = resp.bytes_stream();
         let mut buf: Vec<u8> = Vec::with_capacity(4096);
@@ -453,6 +464,22 @@ fn network_error(e: &reqwest::Error) -> String {
         "OpenRouter took too long to answer".into()
     } else {
         "Can't reach OpenRouter. Check your internet connection".into()
+    }
+}
+
+/// The least thinking a model accepts, for those that refuse to do without.
+static THINKS: Mutex<BTreeMap<String, &'static str>> = Mutex::new(BTreeMap::new());
+
+/// The next step up, when a model turned this little thinking down.
+fn think_more(status: u16, body: &str, effort: &str) -> Option<&'static str> {
+    let b = body.to_lowercase();
+    if status != 400 || !(b.contains("reasoning") || b.contains("thinking") || b.contains("effort")) {
+        return None;
+    }
+    match effort {
+        "none" => Some("minimal"),
+        "minimal" => Some("low"),
+        _ => None,
     }
 }
 

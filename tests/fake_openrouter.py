@@ -96,6 +96,11 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         global n, uncovered
         body = json.loads(self.rfile.read(int(self.headers["content-length"])))
+        # Models that refuse to answer with less thinking than this.
+        least = {"acme/thinker": 1, "acme/deep-thinker": 2}.get(body.get("model"), 0)
+        if {"none": 0, "minimal": 1}.get((body.get("reasoning") or {}).get("effort"), 9) < least:
+            log(refused=body["reasoning"]["effort"])
+            return self.js(400, {"error": {"message": "Reasoning is mandatory for this endpoint and cannot be disabled."}})
         if self.path.endswith("/audio/transcriptions"):
             wav = base64.b64decode(body["input_audio"]["data"])
             log(stt=len(wav), model=body["model"]); time.sleep(0.12)
