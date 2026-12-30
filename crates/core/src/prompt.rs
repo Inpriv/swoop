@@ -14,7 +14,12 @@ pub enum Coords {
     Norm,
     /// Pixels of the screenshot. What Claude and GPT are trained on.
     Pixel { w: u32, h: u32 },
+    /// One of the two (pixels, if a size is given), plus what has to be done to every
+    /// position of this model: across times `fix[0]` plus `fix[1]`, down times `fix[2]` plus `fix[3]`.
+    Fixed { px: Option<(u32, u32)>, fix: Fix },
 }
+
+pub type Fix = [f64; 4];
 
 impl Coords {
     pub fn for_model(model: &str, over: Option<&String>, w: u32, h: u32) -> Self {
@@ -28,20 +33,43 @@ impl Coords {
         };
         if pixel { Self::Pixel { w, h } } else { Self::Norm }
     }
+    /// The same, with a correction on top.
+    pub fn with(self, fix: Option<Fix>) -> Self {
+        match (self, fix) {
+            (Self::Norm, Some(fix)) => Self::Fixed { px: None, fix },
+            (Self::Pixel { w, h }, Some(fix)) => Self::Fixed { px: Some((w, h)), fix },
+            (c, _) => c,
+        }
+    }
+    /// The same without its correction.
+    pub fn plain(self) -> Self {
+        match self {
+            Self::Fixed { px: None, .. } => Self::Norm,
+            Self::Fixed { px: Some((w, h)), .. } => Self::Pixel { w, h },
+            c => c,
+        }
+    }
     pub fn to_fraction(self, x: f64, y: f64) -> (f64, f64) {
         match self {
+            Self::Fixed { fix: [ax, bx, ay, by], .. } => {
+                let (x, y) = self.plain().to_fraction(x, y);
+                (x * ax + bx, y * ay + by)
+            }
             Self::Norm => (x / 1000.0, y / 1000.0),
             Self::Pixel { w, h } => (x / w as f64, y / h as f64),
         }
     }
+    /// As the model itself would have written it, so its own steps make sense to it.
     fn write(self, x: f64, y: f64) -> String {
         match self {
+            Self::Fixed { fix: [ax, bx, ay, by], .. } => self.plain().write((x - bx) / ax, (y - by) / ay),
             Self::Norm => format!("{} {}", (x * 1000.0).round(), (y * 1000.0).round()),
             Self::Pixel { w, h } => format!("{} {}", (x * w as f64).round(), (y * h as f64).round()),
         }
     }
     fn describe(self) -> String {
         match self {
+            Self::Fixed { .. } => self.plain().describe(),
             Self::Norm => "X and Y run from 0 to 1000 on both axes: 0 0 is the top left corner of the screenshot, 1000 1000 the bottom right, 500 500 the middle.".into(),
             Self::Pixel { w, h } => format!("X and Y are pixels in the screenshot, which is {w} wide and {h} tall. 0 0 is the top left corner."),
         }
@@ -57,7 +85,8 @@ dbl X Y LABEL      double click
 rclick X Y LABEL   right click
 move X Y           hover
 drag X1 Y1 X2 Y2   press at the first point, release at the second
-scroll X Y N       turn the wheel N notches at that point. Positive is down, negative is up
+scroll X Y N       turn the wheel N notches at that point. Positive is down, negative is up. N is not pixels: 3 to 5 notches move a page by about a third
+                   of the screen, 8 to 10 by most of it. You are told how far it went. For the very top or bottom use key ctrl+home or key ctrl+end
 type TEXT          type into the focused field. No quotes around it. \n presses Enter, \t presses Tab
 key COMBO          press keys: key ctrl+l   key enter   key down*3 enter
 open NAME          start an app by name. Much faster than menus

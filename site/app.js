@@ -170,7 +170,7 @@ for (const li of $$('.lines li')) {
 // ---- every command, with what it prints
 
 const COMMANDS = {
-  bar: { see: ['What should I do?'], more: 'Bind this one to a key. The same key closes the bar again, and while a task runs it lets you add something.' },
+  bar: { see: ['What should I do?'], more: 'Bind this one to a key. The same key closes the bar again, and while a task runs it lets you add something. Type / in it for commands like /fix, /run and /undo. Shift+Enter starts a new line.' },
   voice: { see: ['Listening'], more: 'Say what you want and stop talking. Swoop writes it down and starts. While it works, it keeps going as you speak.' },
   do: { type: 'swoop do open my downloads folder', out: ['q:  0.4s', '  Opening Files\n', 'q:  5.4s', '  Pressing Ctrl+L\n', 'q:  5.6s', '  Typing\n', 'q:  5.7s', 'g:  Your Downloads folder is open'], more: 'You see the bar as well, so you can stop it or answer it there.' },
   here: { type: 'swoop do --here send the email', out: ['q:  0.4s', 'y:  Needs your OK:', ' Click “Send”\n        Allow it? [y/N] y\n', 'q:  1.7s', '  Clicking Send\n', 'q:  1.8s', 'g:  Sent'], more: 'No bar and no yellow pointer. When it needs your OK, it asks right here.' },

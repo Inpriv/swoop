@@ -12,6 +12,6 @@ class App(Gtk.Application):
         w.set_child(self.b); w.fullscreen(); w.present(); GLib.timeout_add(700, self.dump)
     def press(self, *_): self.n += 1; self.dump()
     def dump(self, *_):
-        ok, p = self.b.compute_bounds(self.w); s = self.w.get_surface(); k = 1920 / s.get_width()
-        json.dump({"at": [(p.get_x() + p.get_width() / 2) * k, (p.get_y() + p.get_height() / 2) * k], "pressed": self.n}, open(sys.argv[1], "w"))
+        ok, p = self.b.compute_bounds(self.w); s = self.w.get_surface(); W, H = s.get_width(), s.get_height()
+        json.dump({"at": [p.get_x() + p.get_width() / 2, p.get_y() + p.get_height() / 2], "size": [W, H], "pressed": self.n}, open(sys.argv[1], "w"))
 App(application_id="test.button", flags=32).run([])

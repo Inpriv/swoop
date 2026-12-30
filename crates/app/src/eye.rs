@@ -152,13 +152,15 @@ fn draw(a: &gtk::DrawingArea, cr: &cairo::Context, w: f64, h: f64, st: &St) -> R
     let ink = color(a, "swoop_ink", (0.11, 0.15, 0.18));
     let text = color(a, "swoop_text", (0.95, 0.96, 0.96));
     let needs = mood == Mood::NeedsYou;
-    let (cx, cy) = (w / 2.0 - 0.5, h / 2.0 - 2.5);
+    let (cx, cy) = (w / 2.0 - 0.5, h.min(58.0) / 2.0 - 2.5);
 
     // The dark stripe below a peregrine's eye, following the bar's rounded end.
     if !needs {
         cr.save()?;
         cr.new_path();
-        cr.arc(29.0, 29.0, 29.0, PI / 2.0, PI * 1.5);
+        // Beside several lines of text the stripe runs on to the bottom corner.
+        cr.arc(29.0, h - 29.0, 29.0, PI / 2.0, PI);
+        cr.arc(29.0, 29.0, 29.0, PI, PI * 1.5);
         cr.line_to(w, 0.0);
         cr.line_to(w, h);
         cr.close_path();

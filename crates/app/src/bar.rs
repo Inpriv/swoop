@@ -2,6 +2,7 @@
 
 use crate::eye::{set, Eye, Mood};
 use crate::pointer::Pointer;
+use crate::prompt::Prompt;
 use crate::{place, Msg};
 use gtk::{cairo, gdk, glib, graphene, pango, prelude::*};
 use std::cell::{Cell, RefCell};
@@ -15,6 +16,7 @@ use swoop_core::engine::{self, Cmd, Engine, Ui};
 use swoop_core::image::Rect;
 use swoop_core::ipc::Command;
 use swoop_core::openrouter::{runtime, Client};
+use swoop_core::slash::{self, Slash};
 use swoop_core::voice::{self, Listener, VoiceEvent};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -40,7 +42,10 @@ pub struct Bar {
     shell: gtk::Box,
     card: RefCell<Option<gtk::Box>>,
     eye: Eye,
-    entry: gtk::Entry,
+    entry: Prompt,
+    menu: RefCell<Option<Menu>>,
+    /// Where the word starts whose list was closed with Esc.
+    unwanted: Cell<Option<usize>>,
     status: gtk::Label,
     clock: gtk::Label,
     mic: gtk::Button,
@@ -143,6 +148,51 @@ fn label(text: &str, class: &str) -> gtk::Label {
     l
 }
 
+/// The open list of commands.
+struct Menu {
+    list: gtk::Box,
+    items: Vec<&'static Slash>,
+    at: usize,
+    /// The characters the chosen command takes the place of.
+    word: (usize, usize),
+}
+
+fn command_row(c: &Slash) -> gtk::Box {
+    let r = gtk::Box::builder().spacing(10).accessible_role(gtk::AccessibleRole::Option).build();
+    r.add_css_class("command-row");
+    let name = gtk::Label::builder().label(format!("/{}", c.name)).xalign(0.0).width_chars(9).build();
+    name.add_css_class("name");
+    let about = gtk::Label::builder().label(c.about).xalign(0.0).hexpand(true).ellipsize(pango::EllipsizeMode::End).build();
+    about.add_css_class("about");
+    r.append(&name);
+    r.append(&about);
+    r
+}
+
+/// The last three tasks and how they went.
+fn latest() -> Vec<gtk::Widget> {
+    let log = std::fs::read_to_string(config::state_dir().join("history.jsonl")).unwrap_or_default();
+    let mut parts: Vec<gtk::Widget> = vec![];
+    for v in log.lines().rev().filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok()).take(3) {
+        let line = |s: &str| {
+            let s = s.lines().next().unwrap_or_default();
+            if s.chars().count() > 90 { s.chars().take(89).collect::<String>() + "…" } else { s.to_string() }
+        };
+        let task = v["task"].as_str().unwrap_or_default();
+        let task = v["undoes_task"].as_str().map_or(task.to_string(), |t| format!("{task}: {t}"));
+        let title = label(&line(&task), "title");
+        if !parts.is_empty() {
+            title.set_margin_top(8);
+        }
+        parts.push(title.upcast());
+        parts.push(label(&line(v["outcome"].as_str().unwrap_or_default()), "").upcast());
+    }
+    if parts.is_empty() {
+        parts.push(label("Nothing yet", "title").upcast());
+    }
+    parts
+}
+
 impl Bar {
     pub fn new(app: &gtk::Application, engine: Rc<Engine>, tx: async_channel::Sender<Msg>) -> Rc<Self> {
         let display = gdk::Display::default().expect("a display");
@@ -167,13 +217,13 @@ impl Bar {
         bar.add_css_class("bar");
 
         let eye = Eye::new();
-        let entry = gtk::Entry::builder().hexpand(true).valign(gtk::Align::Center).has_frame(false).build();
+        let entry = Prompt::new();
         let status = gtk::Label::builder().hexpand(true).xalign(0.0).ellipsize(pango::EllipsizeMode::End).build();
         status.add_css_class("status");
         let clock = gtk::Label::builder().margin_start(12).margin_end(8).build();
         clock.add_css_class("clock");
         let button = |child: gtk::DrawingArea, tip: &str| {
-            let b = gtk::Button::builder().child(&child).tooltip_text(tip).valign(gtk::Align::Center).focus_on_click(false).build();
+            let b = gtk::Button::builder().child(&child).tooltip_text(tip).valign(gtk::Align::Start).margin_top(9).focus_on_click(false).build();
             b.update_property(&[gtk::accessible::Property::Label(tip)]);
             b
         };
@@ -182,7 +232,7 @@ impl Bar {
         let gear = button(settings_icon(), "Settings");
         let close = button(close_icon(), "Close (Esc)");
         eye.area.set_margin_end(5);
-        for w in [eye.area.upcast_ref::<gtk::Widget>(), entry.upcast_ref(), status.upcast_ref(), clock.upcast_ref(), mic.upcast_ref(), stop.upcast_ref(), gear.upcast_ref(), close.upcast_ref()] {
+        for w in [eye.area.upcast_ref::<gtk::Widget>(), entry.area.upcast_ref(), status.upcast_ref(), clock.upcast_ref(), mic.upcast_ref(), stop.upcast_ref(), gear.upcast_ref(), close.upcast_ref()] {
             bar.append(w);
         }
         frame.append(&bar);
@@ -205,6 +255,8 @@ impl Bar {
             window, bar, eye, entry, status, clock, mic, stop, gear, close, engine, tx, user_css,
             shell: frame,
             card: RefCell::new(None),
+            menu: RefCell::new(None),
+            unwanted: Cell::new(None),
             state: Cell::new(State::Hidden),
             monitor: RefCell::new(None),
             top: Cell::new(false),
@@ -226,7 +278,25 @@ impl Bar {
 
     fn connect(self: &Rc<Self>) {
         let me = self.clone();
-        self.entry.connect_activate(move |_| me.submit());
+        self.entry.on_secret(move || me.submit());
+        let me = self.clone();
+        self.entry.view.buffer().connect_changed(move |_| {
+            if me.entry.by_user() {
+                // The cursor only moves after this signal.
+                let me = me.clone();
+                glib::idle_add_local_once(move || me.offer());
+            } else {
+                me.unwanted.set(None);
+                me.close_menu();
+            }
+        });
+        let me = self.clone();
+        self.entry.view.buffer().connect_cursor_position_notify(move |_| {
+            if me.menu.borrow().is_some() && me.entry.by_user() {
+                let me = me.clone();
+                glib::idle_add_local_once(move || me.offer());
+            }
+        });
         let me = self.clone();
         self.mic.connect_clicked(move |_| me.toggle_voice());
         let me = self.clone();
@@ -235,13 +305,14 @@ impl Bar {
         self.gear.connect_clicked(move |_| me.open_settings());
         let me = self.clone();
         self.close.connect_clicked(move |_| {
-            me.key(gdk::Key::Escape);
+            me.close_menu();
+            me.key(gdk::Key::Escape, gdk::ModifierType::empty());
         });
 
         let keys = gtk::EventControllerKey::new();
         keys.set_propagation_phase(gtk::PropagationPhase::Capture);
         let me = self.clone();
-        keys.connect_key_pressed(move |_, k, _, _| me.key(k));
+        keys.connect_key_pressed(move |_, k, _, m| me.key(k, m));
         self.window.add_controller(keys);
 
         // Clicking the text while it works means "let me say something".
@@ -261,7 +332,7 @@ impl Bar {
                 me.set(State::Input);
             }
         });
-        self.entry.add_controller(focus);
+        self.entry.area.add_controller(focus);
 
         // On X11 and GNOME a click doesn't bring the keyboard along by itself.
         let back = gtk::GestureClick::new();
@@ -446,7 +517,7 @@ impl Bar {
                 self.pointer.hide();
                 self.show_card(&[label(&text, "title")]);
                 self.set(State::Input);
-                self.entry.set_placeholder_text(Some("Your answer"));
+                self.entry.set_hint("Your answer");
             }
             Ui::Done { text, seconds, cost, steps, undo } => {
                 let cost = if cost >= 0.01 { format!("${cost:.2}") } else { format!("${cost:.4}") };
@@ -582,6 +653,9 @@ impl Bar {
 
     fn submit(self: &Rc<Self>) {
         let text = self.entry.text().trim().to_string();
+        if matches!(self.state.get(), State::Input | State::Resting | State::Steering) && self.slash(&text) {
+            return;
+        }
         match self.state.get() {
             State::Key if !text.is_empty() => {
                 self.show_card(&[label("Checking the key", "")]);
@@ -607,6 +681,168 @@ impl Bar {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Does what a slash command says. False when the text should go to the model.
+    fn slash(self: &Rc<Self>, text: &str) -> bool {
+        let working = self.state.get() == State::Steering;
+        // The text stays, so it can be put right.
+        let no = |title: String, more: &str| {
+            self.show_card(&[label(&title, "title"), label(more, "")]);
+            self.place_soon();
+            true
+        };
+        let Some((c, rest)) = slash::parse(text) else {
+            return slash::unknown(text) && no(format!("There is no command {text}"), "Type / to see all of them");
+        };
+        if !c.fits(working) {
+            return no(format!("/{} doesn't work right now", c.name), if working { "Finish or stop this task first" } else { "It is for when a task is running" });
+        }
+        if c.needs_text() && rest.is_empty() {
+            return no(format!("/{} needs a {}", c.name, c.hint.trim_matches(['<', '>'])), "Write it after the command");
+        }
+        if !c.takes_text() && !rest.is_empty() {
+            return no(format!("/{} works on its own", c.name), "Remove the other text to use it");
+        }
+        if c.takes_text() || c.name == "undo" {
+            return false;
+        }
+        self.entry.set_text("");
+        self.drop_card();
+        match c.name {
+            "stop" => self.stop(),
+            "voice" => self.toggle_voice(),
+            "settings" => self.open_settings(),
+            "clear" => {
+                self.send(Cmd::Forget);
+                self.pointer.clear();
+                self.show_card(&[label("Starting fresh", "title"), label("Swoop no longer has the earlier tasks in mind", "")]);
+                self.set(State::Input);
+            }
+            "last" => {
+                self.fill_card(&latest());
+                self.set(State::Input);
+            }
+            _ => {
+                let mut parts: Vec<gtk::Widget> = slash::ALL.iter().map(|c| command_row(c).upcast()).collect();
+                let keys = label("Enter starts a task and Shift+Enter adds a line. Up brings back what you typed before. Esc closes the bar.", "meta");
+                keys.set_margin_top(6);
+                parts.push(keys.upcast());
+                self.fill_card(&parts);
+                if let Some(c) = self.card.borrow().as_ref() {
+                    c.set_spacing(3);
+                    c.add_css_class("commands");
+                    c.add_css_class("help");
+                }
+                self.set(State::Input);
+            }
+        }
+        true
+    }
+
+    // ---- The list after a slash ----
+
+    /// Shows, narrows or closes the list, to fit what is at the cursor.
+    fn offer(self: &Rc<Self>) {
+        let working = self.state.get() == State::Steering;
+        if !working && !matches!(self.state.get(), State::Input | State::Resting) || self.entry.composing() {
+            return self.close_menu();
+        }
+        let Some((from, to, typed)) = slash::at_cursor(&self.entry.text(), self.entry.cursor()) else {
+            self.unwanted.set(None);
+            return self.close_menu();
+        };
+        if self.unwanted.get() == Some(from) {
+            return;
+        }
+        let items = slash::matching(&typed, working);
+        if items.is_empty() {
+            return self.close_menu();
+        }
+        if let Some(m) = self.menu.borrow_mut().as_mut() {
+            m.word = (from, to);
+            if m.items == items {
+                return;
+            }
+        }
+        // Stay on the same command while the list gets shorter.
+        let before = self.menu.borrow().as_ref().map(|m| m.items[m.at].name);
+        self.close_menu();
+        let at = items.iter().position(|c| Some(c.name) == before).filter(|_| typed.is_empty()).unwrap_or(0);
+        let list = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(1).accessible_role(gtk::AccessibleRole::ListBox).build();
+        list.add_css_class("card");
+        list.add_css_class("commands");
+        list.set_size_request(self.width.get(), -1);
+        for (i, c) in items.iter().enumerate() {
+            let r = command_row(c);
+            let click = gtk::GestureClick::new();
+            let me = self.clone();
+            click.connect_released(move |_, _, _, _| {
+                me.select(i);
+                me.accept();
+            });
+            r.add_controller(click);
+            // Only a pointer that moves picks a row, not one the list opened under.
+            let motion = gtk::EventControllerMotion::new();
+            let (me, seen) = (self.clone(), Cell::new(None));
+            motion.connect_motion(move |_, x, y| {
+                if seen.replace(Some((x, y))).is_some_and(|p| p != (x, y)) {
+                    me.select(i);
+                }
+            });
+            r.add_controller(motion);
+            list.append(&r);
+        }
+        self.shell.insert_child_after(&list, self.card.borrow().as_ref());
+        *self.menu.borrow_mut() = Some(Menu { list, items, at, word: (from, to) });
+        self.select(at);
+        self.place_soon();
+    }
+
+    fn select(&self, at: usize) {
+        let mut menu = self.menu.borrow_mut();
+        let Some(m) = menu.as_mut() else { return };
+        m.at = at;
+        let mut row = m.list.first_child();
+        let mut i = 0;
+        while let Some(r) = row {
+            r.update_state(&[gtk::accessible::State::Selected(Some(i == at))]);
+            if i == at {
+                r.add_css_class("selected");
+                self.entry.view.update_relation(&[gtk::accessible::Relation::ActiveDescendant(r.upcast_ref())]);
+            } else {
+                r.remove_css_class("selected");
+            }
+            row = r.next_sibling();
+            i += 1;
+        }
+    }
+
+    /// Writes the selected command into the box.
+    fn accept(self: &Rc<Self>) {
+        let Some((c, (from, to))) = self.menu.borrow().as_ref().map(|m| (m.items[m.at], m.word)) else { return };
+        let spaced = self.entry.text().chars().nth(to).is_some_and(char::is_whitespace);
+        let space = if c.takes_text() && !spaced { " " } else { "" };
+        self.entry.replace(from, to, &format!("/{}{space}", c.name));
+        self.close_menu();
+        self.entry.grab_focus();
+    }
+
+    /// True when Enter should run what is there: the selected command is already
+    /// written out.
+    fn written_out(&self) -> bool {
+        self.menu.borrow().as_ref().is_some_and(|m| {
+            let word: String = self.entry.text().chars().skip(m.word.0 + 1).take(m.word.1 - m.word.0 - 1).collect();
+            word.eq_ignore_ascii_case(m.items[m.at].name) && !m.items[m.at].needs_text()
+        })
+    }
+
+    fn close_menu(self: &Rc<Self>) {
+        if let Some(m) = self.menu.borrow_mut().take() {
+            self.entry.view.reset_relation(gtk::AccessibleRelation::ActiveDescendant);
+            self.shell.remove(&m.list);
+            self.place_soon();
         }
     }
 
@@ -693,8 +929,32 @@ impl Bar {
         self.send(Cmd::Approve(yes));
     }
 
-    fn key(self: &Rc<Self>, k: gdk::Key) -> glib::Propagation {
+    fn key(self: &Rc<Self>, k: gdk::Key, mods: gdk::ModifierType) -> glib::Propagation {
         use State::*;
+        let typing = matches!(self.state.get(), Input | Steering | Resting);
+        if typing && self.entry.composing() {
+            return glib::Propagation::Proceed;
+        }
+        let plain = !mods.intersects(gdk::ModifierType::SHIFT_MASK | gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK);
+        let menu = self.menu.borrow().as_ref().map(|m| (m.at, m.items.len(), m.word.0));
+        if let Some((at, n, from)) = menu.filter(|_| plain) {
+            match k {
+                gdk::Key::Up | gdk::Key::KP_Up => self.select((at + n - 1) % n),
+                gdk::Key::Down | gdk::Key::KP_Down => self.select((at + 1) % n),
+                gdk::Key::Tab => self.accept(),
+                gdk::Key::Return | gdk::Key::KP_Enter if self.written_out() => {
+                    self.close_menu();
+                    self.submit();
+                }
+                gdk::Key::Return | gdk::Key::KP_Enter => self.accept(),
+                gdk::Key::Escape => {
+                    self.unwanted.set(Some(from));
+                    self.close_menu();
+                }
+                _ => return glib::Propagation::Proceed,
+            }
+            return glib::Propagation::Stop;
+        }
         match (k, self.state.get()) {
             (gdk::Key::Escape, Confirming) => self.answer(false),
             (gdk::Key::Return | gdk::Key::KP_Enter, Confirming) => self.answer(true),
@@ -702,13 +962,15 @@ impl Bar {
             (gdk::Key::Escape, Listening { .. }) => self.cancel_voice(),
             (gdk::Key::Return, Listening { .. }) => self.toggle_voice(),
             (gdk::Key::Escape, _) => self.set(Hidden),
-            (gdk::Key::Up | gdk::Key::Down, Input | Steering) => {
+            (gdk::Key::Return | gdk::Key::KP_Enter, Input | Steering | Resting) if !mods.contains(gdk::ModifierType::SHIFT_MASK) => self.submit(),
+            (gdk::Key::Up | gdk::Key::Down, Input | Steering) if plain && self.entry.at_edge(k) => {
                 let p = self.past.borrow();
                 let at = self.past_at.get();
                 let at = if k == gdk::Key::Up { (at + 1).min(p.len()) } else { at.saturating_sub(1) };
-                self.past_at.set(at);
-                self.entry.set_text(if at == 0 { "" } else { &p[p.len() - at] });
-                self.entry.set_position(-1);
+                // Down on something newly typed must not throw it away.
+                if at != self.past_at.replace(at) {
+                    self.entry.set_text(if at == 0 { "" } else { &p[p.len() - at] });
+                }
             }
             _ => return glib::Propagation::Proceed,
         }
@@ -823,9 +1085,10 @@ impl Bar {
     fn set(self: &Rc<Self>, s: State) {
         use State::*;
         self.keep_open();
+        self.close_menu();
         let before = self.state.replace(s);
         let typing = matches!(s, Input | Key | Steering | Resting);
-        self.entry.set_visible(typing);
+        self.entry.area.set_visible(typing);
         self.status.set_visible(!typing);
         self.clock.set_visible(matches!(s, Working));
         self.stop.set_visible(matches!(s, Working | Steering | Confirming | Listening { working: true }));
@@ -847,13 +1110,13 @@ impl Bar {
         } else {
             self.bar.remove_css_class("needs-you");
         }
-        self.entry.set_visibility(s != Key);
-        self.entry.set_placeholder_text(Some(match s {
+        self.entry.set_secret(s == Key);
+        self.entry.set_hint(match s {
             Key => "sk-or-…",
             Steering => "What should change?",
             Resting => "What next?",
             _ => "What should I do?",
-        }));
+        });
         self.eye.mood(match s {
             Listening { .. } => Mood::Listening,
             Confirming => Mood::NeedsYou,
@@ -964,8 +1227,8 @@ impl Bar {
         let region = cairo::Region::create();
         let mut rects = vec![];
         let mut all: Option<graphene::Rect> = None;
-        let card = self.card.borrow();
-        for w in std::iter::once(&self.bar).chain(card.as_ref()) {
+        let (card, menu) = (self.card.borrow(), self.menu.borrow());
+        for w in std::iter::once(&self.bar).chain(card.as_ref()).chain(menu.as_ref().map(|m| &m.list)) {
             let Some(b) = w.compute_bounds(&self.window) else { continue };
             let r = cairo::RectangleInt::new(b.x() as i32, b.y() as i32, b.width().ceil() as i32, b.height().ceil() as i32);
             let _ = region.union_rectangle(&r);

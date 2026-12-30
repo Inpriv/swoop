@@ -315,6 +315,12 @@ fn text(s: &str) -> String {
     unescape(unquote(s.trim()))
 }
 
+fn notches(n: f64) -> i32 {
+    // Some models think in pixels here, however often they are told. Nobody turns a
+    // wheel by a hundred notches, and one is about 120 pixels.
+    if n.abs() >= 100.0 { ((n / 120.0).round() as i32).clamp(-50, 50) } else { (n.round() as i32).clamp(-50, 50) }
+}
+
 pub fn parse_line(line: &str) -> Option<Action> {
     let line = line.trim();
     // Accept call syntax: click(512, 340) and click!512,340
@@ -344,17 +350,23 @@ pub fn parse_line(line: &str) -> Option<Action> {
         }
         "scroll" => {
             let (n, rest) = numbers(args, 2)?;
-            let (dy, dx) = match rest.split_whitespace().next().unwrap_or("5") {
-                "down" => (5, 0),
-                "up" => (-5, 0),
-                "right" => (0, 5),
-                "left" => (0, -5),
-                _ => match numbers(rest, 2) {
-                    Some((d, _)) => (d[0] as i32, d[1] as i32),
-                    None => (numbers(rest, 1)?.0[0] as i32, 0),
-                },
+            // A direction and an amount, in either order, or just one of them.
+            let way = rest.split(|c: char| !c.is_ascii_alphabetic()).find_map(|w| match w.to_ascii_lowercase().as_str() {
+                "down" => Some((1, 0)),
+                "up" => Some((-1, 0)),
+                "right" => Some((0, 1)),
+                "left" => Some((0, -1)),
+                _ => None,
+            });
+            let mut amounts = rest.split([' ', ',', '\t']).filter_map(|w| w.trim_start_matches('+').parse::<f64>().ok());
+            let (dy, dx) = match (way, amounts.next(), amounts.next()) {
+                (Some((y, x)), a, _) => {
+                    let a = notches(a.unwrap_or(5.0).abs());
+                    (y * a, x * a)
+                }
+                (None, a, b) => (notches(a.unwrap_or(5.0)), notches(b.unwrap_or(0.0))),
             };
-            Some(Action::Scroll { x: n[0], y: n[1], dy: dy.clamp(-50, 50), dx: dx.clamp(-50, 50) })
+            Some(Action::Scroll { x: n[0], y: n[1], dy, dx })
         }
         "key" | "keys" | "press" | "hotkey" => {
             let mut v = Vec::new();
@@ -529,6 +541,9 @@ mod tests {
         }
         assert_eq!(parse_line("scroll 500 500 down"), Some(Action::Scroll { x: 500.0, y: 500.0, dy: 5, dx: 0 }));
         assert_eq!(parse_line("scroll 500 500 -8"), Some(Action::Scroll { x: 500.0, y: 500.0, dy: -8, dx: 0 }));
+        for (line, dy, dx) in [("5", 5, 0), ("down 10", 10, 0), ("10 down", 10, 0), ("up 3", -3, 0), ("-3 up", -3, 0), ("left", 0, -5), ("0 4", 0, 4), ("600", 5, 0), ("-300", -3, 0), ("down 240", 2, 0), ("60", 50, 0), ("", 5, 0)] {
+            assert_eq!(parse_line(&format!("scroll 500 500 {line}")), Some(Action::Scroll { x: 500.0, y: 500.0, dy, dx }), "{line}");
+        }
         assert_eq!(parse_line("wait 2"), Some(Action::Wait(2000)));
         assert_eq!(parse_line("wait 300"), Some(Action::Wait(300)));
         assert_eq!(parse_line("click the button"), None);

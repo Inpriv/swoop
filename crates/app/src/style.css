@@ -35,6 +35,13 @@ window.swoop, window.swoop-overlay {
 .swoop .bar entry > text > placeholder { color: @swoop_quiet; opacity: 1; }
 .swoop .bar entry > text > selection { background: alpha(@swoop_signal, .35); color: inherit; }
 
+
+.swoop .bar textview, .swoop .bar textview > text { background: none; color: inherit; caret-color: @swoop_signal; font-size: 17px; }
+.swoop .bar textview > text > selection { background: alpha(@swoop_signal, .35); color: inherit; }
+.swoop .bar .lines { margin: 16px 6px 16px 0; }
+.swoop .bar .lines scrolledwindow, .swoop .bar .lines undershoot, .swoop .bar .lines overshoot { background: none; border: none; box-shadow: none; }
+.swoop .bar .hint { color: @swoop_quiet; font-size: 17px; }
+
 .swoop .status { font-weight: 500; }
 .swoop .clock { color: @swoop_quiet; font-size: 14px; font-feature-settings: "tnum"; }
 
@@ -70,6 +77,15 @@ window.swoop, window.swoop-overlay {
 .swoop .card button.allow:hover { background: @swoop_bar; }
 .swoop .card button:focus-visible { box-shadow: 0 0 0 2px @swoop_card, 0 0 0 4px @swoop_ink; }
 .swoop .card .key { font-weight: 400; opacity: .7; }
+
+/* The commands that show up after a slash. */
+.swoop .card.commands { padding: 7px; }
+.swoop .commands .command-row { border-radius: 8px; padding: 0 12px; min-height: 36px; }
+.swoop .card.commands .meta { margin: 0 12px 6px 12px; }
+.swoop .commands .name { font-weight: 600; }
+.swoop .commands .about { color: alpha(@swoop_ink, .68); }
+.swoop .commands .selected { background: @swoop_ink; color: @swoop_card; }
+.swoop .commands .selected .about { color: alpha(@swoop_card, .75); }
 
 .swoop-overlay .tag {
   background: @swoop_signal; color: @swoop_ink; font-size: 15px; font-weight: 600;

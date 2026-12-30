@@ -323,11 +323,17 @@ fn doctor() -> Result<()> {
                     let left = left.map_or(String::new(), |l| format!(", ${l:.2} left on its limit"));
                     line(Some(true), "API key", format!("works; OpenRouter answered in {} ms{left}", t.elapsed().as_millis()));
                     if let Ok(c) = Client::new(&cfg, &k) {
-                        learn::begin(&cfg, &c);
+                        let (w, h) = screen_size(&cfg);
+                        let size = learn::size(&cfg, w, h);
+                        learn::begin(&cfg, &c, size);
                         for m in [&cfg.models.fast, &cfg.models.smart] {
                             learn::ready(m, Duration::from_secs(20));
-                            match learn::known(m) {
-                                Some(l) if l.hits * 4 >= l.of * 3 => line(Some(true), "Model", format!("{m} hit {} of {} buttons in a quick test", l.hits, l.of)),
+                            match learn::known(m, size) {
+                                Some(l) if l.good() => {
+                                    let (x, y) = ((l.moves().0 * w).round(), (l.moves().1 * h).round());
+                                    let fixed = if l.fix.is_none() { String::new() } else { format!(". It is always off by the same amount, so Swoop moves its clicks (by {x:+} across and {y:+} down in the middle of the screen)") };
+                                    line(Some(true), "Model", format!("{m} hit {} of {} buttons in a quick test{fixed}", l.hits, l.of))
+                                }
                                 Some(l) => line(Some(false), "Model", format!("{m} hit only {} of {} buttons in a quick test, so clicks may miss. Compare others with `swoop bench`, then change it with `swoop config`", l.hits, l.of)),
                                 None if cfg.models.check && !cfg.models.coords.contains_key(m) => line(None, "Model", format!("{m} didn't answer the quick test. `swoop bench` shows why")),
                                 None => {}
@@ -432,6 +438,13 @@ fn aim(d: &mut dyn swoop_core::desktop::Desktop, wm: &swoop_core::wm::Wm) -> Opt
     Some(worst)
 }
 
+/// The size of the screen Swoop would work on, without asking for permission.
+fn screen_size(cfg: &Config) -> (f64, f64) {
+    let want = if cfg.screen.output.is_empty() { swoop_core::wm::Wm::detect().focused_output().unwrap_or_default() } else { cfg.screen.output.clone() };
+    let s = swoop_core::desktop::connect(&cfg.screen.backend).ok().map(|d| d.screens().into_iter().find(|s| s.name == want).unwrap_or_else(|| d.screen()));
+    s.filter(|s| s.w > 0 && s.h > 0).map_or((1920.0, 1080.0), |s| (s.w as f64, s.h as f64))
+}
+
 fn bench(models: &[String]) -> Result<()> {
     let cfg = Config::load()?;
     let key = config::api_key().ok_or_else(|| anyhow::anyhow!("add your OpenRouter API key first: run `swoop key`"))?;
@@ -448,10 +461,12 @@ fn bench(models: &[String]) -> Result<()> {
         models.iter().map(|m| m.split_once('@').map_or((m.clone(), cfg.models.fast_effort.clone()), |(a, b)| (a.into(), b.into()))).collect()
     };
     const ROUNDS: u64 = 10;
+    let (w, h) = screen_size(&cfg);
+    let size = learn::size(&cfg, w, h);
     println!("{ROUNDS} clicks per model. Times are from sending the screenshot until the click could run.\n");
     println!("{:<44} {:>7} {:>9} {:>8} {:>9}  {}", "model", "hits", "click", "1st word", "cost", "provider");
     for (m, eff) in list {
-        let r = swoop_core::bench::run(&cfg, &client, &m, &eff, ROUNDS, |i| {
+        let r = swoop_core::bench::run(&cfg, &client, &m, &eff, ROUNDS, size, |i| {
             if std::io::stdout().is_terminal() {
                 print!("\r{m} {}/{ROUNDS}", i + 1);
                 let _ = std::io::stdout().flush();
@@ -461,8 +476,11 @@ fn bench(models: &[String]) -> Result<()> {
             print!("\r\x1b[K");
         }
         let own = cfg.models.coords.get(&m).cloned();
-        let used = Coords::for_model(&m, own.as_ref().or(learn::known(&m).map(|k| k.coords).as_ref()), 1280, 720);
-        let hits = r.hits(used);
+        let used = learn::coords(&cfg, &m, size, size);
+        let answered = r.rounds.iter().filter(|x| x.raw.is_some()).count();
+        let judged = (answered >= 5).then(|| learn::judge(&r.rounds, used, size));
+        // The user's own setting stands; otherwise what this run has shown counts.
+        let hits = judged.as_ref().filter(|_| own.is_none()).map_or(r.hits(used), |k| k.hits);
         let name = if eff.is_empty() || eff == "none" { m.clone() } else { format!("{m} ({eff})") };
         let mut prov: Vec<&str> = r.rounds.iter().map(|x| x.provider.as_str()).filter(|p| !p.is_empty()).collect();
         prov.sort_unstable();
@@ -479,20 +497,19 @@ fn bench(models: &[String]) -> Result<()> {
         if let Some(e) = r.rounds.iter().find_map(|x| x.error.as_ref()) {
             println!("  {}", paint("33", e));
         }
-        let best = r.best_coords();
-        let now = if used == Coords::Norm { "norm" } else { "pixel" };
-        if best != now && r.rounds.iter().any(|x| x.raw.is_some()) {
+        let Some(k) = judged else { continue };
+        let now = if used.plain() == Coords::Norm { "norm" } else { "pixel" };
+        if k.coords != now {
             if own.is_some() {
-                println!("  {}", paint("33", &format!("This model writes positions as \"{best}\". Change it under [models.coords] in the config:  \"{m}\" = \"{best}\"")));
+                println!("  {}", paint("33", &format!("This model writes positions as \"{0}\". Change it under [models.coords] in the config:  \"{m}\" = \"{0}\"", k.coords)));
             } else {
-                println!("  {}", paint("33", &format!("This model writes positions as \"{best}\". Swoop knows that now")));
+                println!("  {}", paint("33", &format!("This model writes positions as \"{}\". Swoop knows that now", k.coords)));
             }
         }
-        let answered = r.rounds.iter().filter(|x| x.raw.is_some()).count();
-        if answered >= 5 {
-            let c = if best == "norm" { Coords::Norm } else { Coords::Pixel { w: 1280, h: 720 } };
-            learn::save(&m, learn::Known { coords: best.into(), hits: r.hits(c), of: answered });
+        if k.fix.is_some() && own.is_none() {
+            println!("  {}", paint("33", &format!("Its clicks are always off by the same amount. Swoop now moves them, by {:+} across and {:+} down in the middle of your screen", (k.moves().0 * w).round(), (k.moves().1 * h).round())));
         }
+        learn::save(&m, size, k);
     }
     Ok(())
 }

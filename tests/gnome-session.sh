@@ -14,6 +14,8 @@ exec dbus-run-session -- sh -c '
   gsettings set org.gnome.desktop.interface enable-animations "${ANIMATIONS:-true}"
   gsettings set org.gnome.shell welcome-dialog-last-shown-version 999
   gsettings set org.gnome.desktop.session idle-delay 0
+  # A key that is let go late on a busy machine must not count twice.
+  gsettings set org.gnome.desktop.peripherals.keyboard repeat false
   gsettings set org.gnome.shell enabled-extensions "['"'"'swoop@inpriv.xyz'"'"']"
   pipewire > "$D/pipewire.log" 2>&1 &
   sleep 0.5; (wireplumber -c policy.conf || wireplumber) > "$D/wireplumber.log" 2>&1 &

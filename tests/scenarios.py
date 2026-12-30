@@ -147,16 +147,37 @@ def learns_a_new_model():
     try: o, _, log, _ = run(None, pad=False, cfg='[models]\nfast = "acme/pointer-1"\ncheck = true')
     finally: del os.environ["FAKE_POINTS"]; aim.kill()
     rows = open(out).read(); tried = [l["model"] for l in log if l.get("reply", {}).get("quick_test")]
-    assert tried.count("acme/pointer-1") == 4, tried
+    assert tried.count("acme/pointer-1") == 8, tried
     assert rows.count('"hit"') == 5 and '"miss"' not in rows, f"{rows}\n{o}"
+def always_off():
+    """A model whose clicks are off by the same amount every time still hits, once Swoop has measured it."""
+    for off, form in [("30 -45", None), ("-12 60", "pixel")]:
+        os.environ["FAKE_OFF"] = off; out = tempfile.mktemp()
+        if form: os.environ["FAKE_POINTS"] = form
+        aim = sp.Popen([PY, ROOT + "/tests/aim.py", "8", "34", "--full"], stdout=open(out, "w"), stderr=sp.DEVNULL); time.sleep(1.5)
+        try: o, _, _, _ = run(None, pad=False, cfg='[models]\nfast = "acme/pointer-2"\ncheck = true')
+        finally: del os.environ["FAKE_OFF"]; os.environ.pop("FAKE_POINTS", None); aim.kill()
+        rows = open(out).read(); assert rows.count('"hit"') == 8 and '"miss"' not in rows, f"{off}: {rows}\n{o}"
+def scrolling():
+    """It turns the wheel as far as asked and tells the model how far that went."""
+    told = []
+    for line, sign in [("scroll 500 500 down 4", 1), ("scroll 500 500 360", 1), ("scroll 500 500 -3", 0), ("scroll 500 500 40", 1)]:
+        out = tempfile.mktemp(); p = sp.Popen([PY, ROOT + "/tests/page.py", out], stderr=sp.DEVNULL); time.sleep(1.8)
+        run([line, "done ok"], pad=False); m = json.dumps(json.load(open("/tmp/fake_messages.json"))[-1]); p.kill()
+        at, page = map(float, open(out).read().split()); share = at / page * 100
+        if share > 100: assert "more than a whole screen" in m, (line, share, m[-400:])
+        elif at == 0: assert "moved nothing" in m, (line, m[-400:])
+        else:
+            said = float(re.search(r"moved you (\d+)% of a screen further down", m)[1]); assert abs(said - share) <= 2, (line, said, share); told.append(f"{said:.0f}%")
+    return " and ".join(told)
 def near_miss():
     # Just above and just left of a button: the click still has to press it.
     for at in [(500, 40), (470, 85)]:
         out = tempfile.mktemp(); b = sp.Popen([PY, ROOT + "/tests/button.py", out], stderr=sp.DEVNULL); time.sleep(1.5)
-        try: x, y = json.load(open(out))["at"]
+        try: b0 = json.load(open(out)); (x, y), (W, H) = b0["at"], b0["size"]
         except Exception: b.kill(); raise
         dx, dy = (0, -28) if at[0] == 500 else (-72, 0)
-        o, _, _, _ = run([f"click {(x + dx) / 1.92:.1f} {(y + dy) / 1.08:.1f} Book it\ndone ok"], pad=False)
+        o, _, _, _ = run([f"move 50 900\nwait 250\nclick {(x + dx) / W * 1000:.1f} {(y + dy) / H * 1000:.1f} Book it\ndone ok"], pad=False)
         n = json.load(open(out))["pressed"]; b.kill()
         assert n == 1, f"{dx} {dy}: pressed {n} times\n{o}"
 def chatty():

@@ -19,7 +19,7 @@ check = true                  # try out a new model once, to learn how it points
 [speed]
 route = "latency"             # latency, throughput, or auto (OpenRouter's default)
 hedge_after_ms = 1500         # no reply yet? race the smart model too. 0 = off
-image_long_edge = 1280        # screenshot size sent to the model
+image_long_edge = 1280        # screenshot size sent to the model; wider on an ultrawide
 jpeg_quality = 72
 type_delay_us = 1500          # pause between keystrokes; raise it if an app drops letters
 settle_max_ms = 700           # longest wait for the screen to stop moving

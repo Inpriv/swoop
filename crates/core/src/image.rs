@@ -48,6 +48,15 @@ pub struct Encoded {
     pub jpeg: Vec<u8>,
 }
 
+/// How big the picture of a whole screen gets. `long_edge` is meant for a 16:9
+/// screen. A wider one keeps the same height, because shrinking it to the same width
+/// would leave its text and buttons too small to read and to hit.
+pub fn shot_size(w: f64, h: f64, long_edge: u32) -> (u32, u32) {
+    let e = long_edge as f64;
+    let scale = if w * 9.0 > h * 16.0 { (e * 9.0 / 16.0 / h).min(e * 1.6 / w) } else { e / w.max(h) }.min(1.0);
+    (((w * scale).round() as u32).max(1), ((h * scale).round() as u32).max(1))
+}
+
 /// Scales so the long edge is at most `long_edge`, optionally cropping first.
 pub struct Encoder {
     resizer: fir::Resizer,
@@ -65,9 +74,13 @@ impl Encoder {
             Some(r) => (r.x * f.w as f64, r.y * f.h as f64, r.w * f.w as f64, r.h * f.h as f64),
             None => (0.0, 0.0, f.w as f64, f.h as f64),
         };
-        let scale = (long_edge as f64 / cw.max(ch)).min(if crop.is_some() { 4.0 } else { 1.0 });
-        let w = ((cw * scale).round() as u32).max(1);
-        let h = ((ch * scale).round() as u32).max(1);
+        let (scale, w, h) = if crop.is_some() {
+            let s = (long_edge as f64 / cw.max(ch)).min(4.0);
+            (s, ((cw * s).round() as u32).max(1), ((ch * s).round() as u32).max(1))
+        } else {
+            let (w, h) = shot_size(cw, ch, long_edge);
+            (w as f64 / cw, w, h)
+        };
 
         let src = fir::images::ImageRef::new(f.w, f.h, &f.data, fir::PixelType::U8x4)?;
         let mut dst = fir::images::Image::new(w, h, fir::PixelType::U8x4);
@@ -95,6 +108,80 @@ impl Encoder {
         enc.encode(&px, w as u16, h as u16, jpeg_encoder::ColorType::Bgra).map_err(|e| anyhow!("jpeg: {e}"))?;
         Ok(Encoded { w, h, jpeg })
     }
+}
+
+/// How far the contents moved between two pictures.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Scrolled {
+    /// In screen heights; positive when further down the page.
+    By(f64),
+    /// Nothing from the first picture is left in the second.
+    Past,
+}
+
+/// Measures a vertical scroll of what is at `x`. None when that can't be told.
+pub fn scrolled(a: &Frame, b: &Frame, x: f64) -> Option<Scrolled> {
+    // On a wide screen the middle of a page can be empty, so look beside it too.
+    [0.0, -0.22, 0.22, -0.4, 0.4].iter().map(|d| x + d).filter(|x| (0.0..=1.0).contains(x)).find_map(|x| scrolled_at(a, b, x))
+}
+
+fn scrolled_at(a: &Frame, b: &Frame, x: f64) -> Option<Scrolled> {
+    const N: usize = 32;
+    let (w, h) = (a.w as usize, a.h as usize);
+    if (a.w, a.h) != (b.w, b.h) || w < 200 || h < 200 {
+        return None;
+    }
+    // Rows of a strip, each as the brightness of a few pieces.
+    let half = w * 12 / 100;
+    let from = ((x * w as f64) as usize).clamp(half, w - half) - half;
+    let piece = half * 2 / N;
+    let rows = |f: &Frame| -> Vec<[u8; N]> {
+        (0..h)
+            .map(|y| {
+                std::array::from_fn(|i| {
+                    let at = (y * w + from + i * piece) * 4;
+                    let sum: u32 = f.data[at..at + piece * 4].chunks_exact(4).step_by(2).map(|p| p[1] as u32).sum();
+                    (sum / piece.div_ceil(2) as u32) as u8
+                })
+            })
+            .collect()
+    };
+    let (ra, rb) = (rows(a), rows(b));
+    let same = |p: &[u8; N], q: &[u8; N]| p.iter().zip(q).all(|(p, q)| p.abs_diff(*q) <= 6);
+    // A heading that stays in place says nothing, nor does an empty row.
+    let still: Vec<bool> = (0..h).map(|y| same(&ra[y], &rb[y])).collect();
+    let moved: Vec<usize> = (0..h).filter(|&y| !still[y]).collect();
+    let drawn = |y: &usize| rb[*y].iter().any(|v| v.abs_diff(rb[*y][0]) > 12);
+    if moved.len() * 50 < h {
+        // Nothing moved, but only a strip with something in it can say so.
+        return ((0..h).filter(drawn).count() * 12 > h).then_some(Scrolled::By(0.0));
+    }
+    let busy: Vec<usize> = moved.into_iter().filter(drawn).collect();
+    if busy.len() * 33 < h {
+        return None;
+    }
+    // Most rows in agreement wins; a short overlap agrees by chance too easily.
+    let mut best = (0, 0i64);
+    for s in 1..(h * 9 / 10) as i64 {
+        for s in [s, -s] {
+            let (mut hit, mut all) = (0, 0);
+            for (i, &y) in busy.iter().enumerate() {
+                let from = y as i64 + s;
+                if (0..h as i64).contains(&from) && !still[from as usize] {
+                    all += 1;
+                    hit += usize::from(same(&ra[from as usize], &rb[y]));
+                }
+                // Hopeless; most shifts end here.
+                if i == 24 && hit * 4 < all {
+                    break;
+                }
+            }
+            if all * 12 >= busy.len() && hit >= 12 && hit * 10 >= all * 7 && hit > best.0 {
+                best = (hit, s);
+            }
+        }
+    }
+    Some(if best.0 > 0 { Scrolled::By(best.1 as f64 / h as f64) } else { Scrolled::Past })
 }
 
 /// A coarse brightness map of the screen, cheap to build and compare.
@@ -180,6 +267,54 @@ mod tests {
         assert!(ta.diff(&tb, &[]) > 0.0);
         let hide = Rect { x: 0.45, y: 0.44, w: 0.05, h: 0.06 };
         assert_eq!(ta.diff(&tb, &[hide]), 0.0);
+    }
+
+    #[test]
+    fn wide_screens_keep_their_height() {
+        for (w, h, want) in [(1920.0, 1080.0, (1280, 720)), (3440.0, 1440.0, (1720, 720)), (5120.0, 1440.0, (2048, 576)), (2560.0, 1600.0, (1280, 800)), (1080.0, 1920.0, (720, 1280)), (1024.0, 600.0, (1024, 600))] {
+            assert_eq!(shot_size(w, h, 1280), want, "{w}x{h}");
+        }
+        let e = Encoder::default().encode(&solid(3440, 1440, 90), None, 1280, 70, &[]).unwrap();
+        assert_eq!((e.w, e.h), (1720, 720));
+    }
+
+    /// Lines of made-up text, `up` pixels further down the page.
+    fn page(up: usize) -> Frame {
+        let mut f = solid(1600, 900, 240);
+        for y in 0..900 {
+            let line = (y + up) / 24;
+            // A heading that stays put, and gaps between the lines.
+            if y < 60 || (y + up) % 24 > 15 {
+                continue;
+            }
+            for x in 100..1500 {
+                let word = (line as u64 * 1000 + x as u64 / 40).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+                let word = ((word ^ word >> 31).wrapping_mul(0x94D0_49BB_1331_11EB) >> 50) as usize & 127;
+                if word > 50 && (x * 31 + (y + up) % 24 * 17 + line * 13) % 5 < 2 {
+                    f.data[(y * 1600 + x) * 4..][..3].fill((word % 60) as u8);
+                }
+            }
+        }
+        f
+    }
+
+    #[test]
+    fn measures_scrolling() {
+        let a = page(1000);
+        for d in [24, 130, 430, 600] {
+            assert_eq!(scrolled(&a, &page(1000 + d), 0.5), Some(Scrolled::By(d as f64 / 900.0)), "down {d}");
+            assert_eq!(scrolled(&a, &page(1000 - d), 0.5), Some(Scrolled::By(-(d as f64) / 900.0)), "up {d}");
+        }
+        assert_eq!(scrolled(&a, &a, 0.5), Some(Scrolled::By(0.0)));
+        assert_eq!(scrolled(&a, &page(9000), 0.5), Some(Scrolled::Past));
+        assert_eq!(scrolled(&a, &solid(800, 600, 1), 0.5), None);
+        assert_eq!(scrolled(&solid(1600, 900, 240), &solid(1600, 900, 240), 0.5), None);
+        // Text only on the left, pointer in the empty middle.
+        let left = |mut f: Frame| {
+            f.data.chunks_exact_mut(6400).for_each(|r| r[2000..].fill(240));
+            f
+        };
+        assert_eq!(scrolled(&left(page(1000)), &left(page(1300)), 0.55), Some(Scrolled::By(300.0 / 900.0)));
     }
 
     #[test]

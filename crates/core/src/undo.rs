@@ -19,7 +19,7 @@ pub struct Past {
 /// True when someone asks for exactly this, and not for an app's own undo.
 pub fn wants(text: &str) -> bool {
     let t = text.trim().trim_end_matches(['.', '!']).to_lowercase();
-    matches!(t.as_str(), "undo" | "undo that" | "undo it" | "undo this" | "undo the last task" | "undo last task" | "undo your last task")
+    matches!(t.as_str(), "undo" | "/undo" | "undo that" | "undo it" | "undo this" | "undo the last task" | "undo last task" | "undo your last task")
 }
 
 /// What one line of the log did, without positions, which mean nothing by now.

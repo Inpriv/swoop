@@ -45,24 +45,34 @@ def find_target(jpg):
 WORDS = ["SAVE", "OPEN", "COPY", "EDIT", "VIEW", "HELP", "FIND", "UNDO", "PLAY", "STOP", "NEXT", "BACK"]
 PIXELS = os.environ.get("FAKE_POINTS") == "pixel"  # a model that writes pixels whatever it is told
 
-def quick_test(msgs):
+def quick_test(msgs, jpg):
     """Answers the pictures of buttons that Swoop tries new models with (see bench.rs)."""
     text = json.dumps(msgs[-1])
+    W, H = Image.open(io.BytesIO(jpg)).size
+    cols, rows = max((W - 32) // 208, 3), max((H - 64) // 164, 4); cw, ch = (W - 32) // cols, (H - 64) // rows
     for i in range(12):
         word, m = WORDS[(i * 5 + 3) % 12], (1 << 64) - 1
         if f"Click the {word} button once." not in text: continue
-        if i % 3 or i > 9: continue
-        rng = [((i + 7) * 0x9E3779B97F4A7C15 & m) | 1]
-        def nxt(k):
+        # Two pictures ask for the same word. Only the right one has these buttons in it.
+        for i in (i, i + 12):
+          if i % 3 or i > 21: continue
+          rng = [((i + 7) * 0x9E3779B97F4A7C15 & m) | 1]
+          def nxt(k):
             r = rng[0]; r ^= r << 13 & m; r ^= r >> 7; r ^= r << 17 & m; rng[0] = r; return r % k
-        slots = list(range(24))
-        for w in WORDS:
+          slots, at = list(range(cols * rows)), {}
+          for w in WORDS:
             j = nxt(len(slots)); s = slots[j]; slots[j] = slots[-1]; slots.pop()
-            x, y = 24 + s % 6 * 208 + nxt(90), 56 + s // 6 * 164 + nxt(110)
-            if w == word: return (x + 52) / 1280 * 1000, (y + 17) / 720 * 1000
+            at[w] = 24 + s % cols * cw + nxt(max(cw - 112, 1)), 56 + s // cols * ch + nxt(max(ch - 46, 1))
+          im = Image.open(io.BytesIO(jpg)).convert("L")
+          if all(im.getpixel((x + 6, y + 17)) > 248 for x, y in at.values()):
+            x, y = at[word]; return (x + 52) / W * 1000, (y + 17) / H * 1000
+
+# A model that is always off: "DX DY" in thousandths of the screen.
+OFF = [float(v) for v in os.environ.get("FAKE_OFF", "0 0").split()]
 
 def say_click(t, jpg):
     W, H = Image.open(io.BytesIO(jpg)).size if PIXELS else (1000, 1000)
+    t = t[0] + OFF[0], t[1] + OFF[1]
     return f"click {t[0] / 1000 * W:.0f} {t[1] / 1000 * H:.0f} target"
 
 class H(BaseHTTPRequestHandler):
@@ -95,7 +105,7 @@ class H(BaseHTTPRequestHandler):
         json.dump(body["messages"], open("/tmp/fake_messages.json", "w"))
         r = {}
         with lock:
-            if t := quick_test(body["messages"]):
+            if t := quick_test(body["messages"], jpg):
                 r = {"text": say_click(t, jpg), "quick_test": True}
             elif script is not None:
                 i = next((i for i, s in enumerate(script) if isinstance(s, str) or s.get("model") in (None, body["model"])), None)

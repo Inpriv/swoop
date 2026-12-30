@@ -5,9 +5,11 @@ use crate::apps::{self, Apps};
 use crate::config::{self, Config};
 use crate::desktop::{self, Desktop, Screen};
 use crate::fit;
-use crate::image::{Encoder, Frame, Rect, Thumb};
+use crate::image::{self, Encoder, Frame, Rect, Scrolled, Thumb};
 use crate::keys;
+use crate::bench;
 use crate::learn;
+use crate::slash;
 use crate::undo::{self, Past};
 use crate::openrouter::{Client, Reply, StreamEvent};
 use crate::prompt::{self, Coords, Prompt, Said, Turn};
@@ -32,6 +34,8 @@ pub enum Cmd {
     Hold(bool),
     /// Connect ahead of time; the bar just opened.
     Warm,
+    /// Leave the earlier tasks behind.
+    Forget,
     Shutdown,
 }
 
@@ -219,6 +223,8 @@ struct Task {
     smart_left: u32,
     stuck: u32,
     zoom: Option<(f64, f64)>,
+    /// The screen before a scroll, and where across it was.
+    scroll: Option<(Frame, f64)>,
     /// Lines describing problems or output from this turn's actions.
     report: Vec<String>,
 }
@@ -244,12 +250,21 @@ impl Worker {
                 Cmd::Warm => {
                     if let Ok(c) = self.reload() {
                         c.warm();
-                        learn::begin(&self.cfg, &c);
+                        // Connecting now also surfaces permission problems early.
+                        match self.desktop().map(|d| (d.screens(), d.screen())) {
+                            Ok((all, one)) => {
+                                // Choosing the screen for real would start GNOME's sharing.
+                                let want = if self.cfg.screen.output.is_empty() { self.wm.focused_output().unwrap_or_default() } else { self.cfg.screen.output.clone() };
+                                let s = all.into_iter().find(|s| s.name == want).unwrap_or(one);
+                                learn::begin(&self.cfg, &c, learn::size(&self.cfg, s.w as f64, s.h as f64));
+                            }
+                            Err(e) => log::warn!("{e:#}"),
+                        }
                     }
-                    // Connecting now also surfaces permission problems early.
-                    if let Err(e) = self.desktop() {
-                        log::warn!("{e:#}");
-                    }
+                }
+                Cmd::Forget => {
+                    self.earlier.clear();
+                    self.question = None;
                 }
                 Cmd::Shutdown => return,
                 _ => {}
@@ -273,6 +288,12 @@ impl Worker {
             self.desk = Some((want.clone(), desktop::connect(&want)?));
         }
         Ok(&mut self.desk.as_mut().unwrap().1)
+    }
+
+    /// Which picture a model gets tried out on: one shaped like this screen.
+    fn test_size(&mut self) -> bench::Size {
+        let s = self.desk().screen();
+        learn::size(&self.cfg, s.w as f64, s.h as f64)
     }
 
     fn desk(&mut self) -> &mut Box<dyn Desktop> {
@@ -299,6 +320,11 @@ impl Worker {
             self.earlier.clear();
             self.question = None;
         }
+        // A command is something new, not the answer to a question.
+        let command = slash::expand(&text);
+        if command.is_some() {
+            self.question = None;
+        }
         let (title, brief, undoes) = match self.question.take() {
             _ if undo::wants(&text) => match undo::last() {
                 Some(p) => ("undo".to_string(), p.brief(), Some(p)),
@@ -311,7 +337,7 @@ impl Worker {
                 let said = |s: &str| format!("{s}\nYou asked: {q}\nThe user answered: {text}");
                 (if t.undoes.is_some() { t.title.clone() } else { said(&t.title) }, said(&t.text), t.undoes)
             }
-            None => (text.clone(), text.clone(), None),
+            None => (text.clone(), command.unwrap_or_else(|| text.clone()), None),
         };
         let first_try = undoes.as_ref().filter(|_| undo::wants(&text)).map(Past::question);
         let output = self.desk().screen().name;
@@ -332,6 +358,7 @@ impl Worker {
             smart_left: 0,
             stuck: 0,
             zoom: None,
+            scroll: None,
             report: vec![],
         };
         let result = match first_try {
@@ -413,7 +440,8 @@ impl Worker {
 
     /// Makes sure we know how the models point before the first click depends on it.
     fn meet_models(&mut self, client: &Client, t: &mut Task) -> Step {
-        learn::begin(&self.cfg, client);
+        let size = self.test_size();
+        learn::begin(&self.cfg, client, size);
         let m = self.cfg.models.fast.clone();
         if learn::ready(&m, Duration::ZERO) {
             return Ok(());
@@ -428,7 +456,7 @@ impl Worker {
                 (self.ui)(Ui::Message { text: format!("Getting to know {short}. This happens once for each model") });
             }
         }
-        if let Some(k) = learn::known(&m).filter(|k| k.hits * 2 < k.of) {
+        if let Some(k) = learn::known(&m, size).filter(|k| k.hits * 2 < k.of) {
             (self.ui)(Ui::Message { text: format!("{short} hit only {} of {} buttons in a quick test, so its clicks may miss. `swoop bench` compares models", k.hits, k.of) });
         }
         Ok(())
@@ -487,7 +515,7 @@ impl Worker {
                 }
                 Err(Halt::Steer(s)) => {
                     // Keep the context; the new words join the task.
-                    t.turns.last_mut().unwrap().result = format!("The user interrupted and said: {s}");
+                    t.turns.last_mut().unwrap().result = format!("The user interrupted and said: {}", slash::expand(&s).unwrap_or(s));
                     (self.ui)(Ui::Action { text: "Changing course".into() });
                     seen.clear();
                 }
@@ -521,7 +549,8 @@ impl Worker {
 
     fn ignore(&self) -> Vec<Rect> {
         let pace = self.desk.as_ref().map_or(Duration::ZERO, |d| d.1.pace());
-        let late = if pace.is_zero() { pace } else { pace * 3 + Duration::from_millis(60) };
+        // A big screen takes a while to draw. Until then our arrow is still where it was.
+        let late = (pace * 3 + Duration::from_millis(60)).max(Duration::from_millis(240));
         let o = self.overlay.lock().unwrap();
         let past = o.past.iter().filter(|(at, _)| at.elapsed() < late).map(|(_, r)| r);
         o.bar.iter().chain(&o.pointer).chain(&o.marks).chain(past).copied().collect()
@@ -539,6 +568,7 @@ impl Worker {
                 if t.turns.is_empty() { (f, th) } else { self.watch(&th, Need::Still)? }
             }
         };
+        let (frame, thumb) = if t.scroll.is_some() { self.stand_still(frame, thumb)? } else { (frame, thumb) };
         let hide: Vec<Rect> = self.overlay.lock().unwrap().bar.into_iter().collect();
         let (edge, q) = (self.cfg.speed.image_long_edge, self.cfg.speed.jpeg_quality);
         let e = self.enc.encode(&frame, None, edge, q, &hide)?;
@@ -560,6 +590,14 @@ impl Worker {
             });
         } else if seen.last().is_some_and(|b| thumb.diff(b, &self.ignore()) < 0.02) {
             text.push_str("Only a small part of the screen changed.\n");
+        }
+        if let Some((before, x)) = t.scroll.take() {
+            match image::scrolled(&before, &frame, x) {
+                Some(Scrolled::By(0.0)) => text.push_str("The scroll moved nothing. That is the end of it, or the pointer was not over the part that scrolls.\n"),
+                Some(Scrolled::By(d)) => text.push_str(&format!("The scroll moved you {:.0}% of a screen {}.\n", d.abs() * 100.0, if d > 0.0 { "further down" } else { "back up" })),
+                Some(Scrolled::Past) => text.push_str("The scroll went by more than a whole screen, so you skipped a part. Use fewer notches to see all of it.\n"),
+                None => {}
+            }
         }
         if let Some((x, y)) = t.zoom.take() {
             let r = Rect { x: (x - 0.125).clamp(0.0, 0.75), y: (y - 0.125).clamp(0.0, 0.75), w: 0.25, h: 0.25 };
@@ -638,6 +676,25 @@ impl Worker {
         }
     }
 
+    /// Waits until a scroll has run out. Pages glide, and between two of their steps
+    /// they look finished.
+    fn stand_still(&mut self, mut f: Frame, mut last: Thumb) -> Step<(Frame, Thumb)> {
+        let calm = Duration::from_millis(110).max(self.desk().pace() * 4);
+        let start = Instant::now();
+        let mut moved = Instant::now();
+        while moved.elapsed() < calm && start.elapsed() < Duration::from_millis(1200) {
+            self.interrupts()?;
+            std::thread::sleep(Duration::from_millis(12));
+            f = self.desk().capture()?;
+            let th = Thumb::new(&f);
+            if th.diff(&last, &self.ignore()) > 0.001 {
+                moved = Instant::now();
+            }
+            last = th;
+        }
+        Ok((f, last))
+    }
+
     /// Takes our arrow off the screen and captures once it is really gone, which a
     /// compositor may take a few frames to show.
     fn without_arrow(&mut self, arrow: &[Rect]) -> Result<Frame> {
@@ -660,15 +717,12 @@ impl Worker {
 
     #[allow(clippy::too_many_arguments)]
     fn turn(&mut self, client: &Client, t: &mut Task, obs: &Obs, smart: bool, look_ms: u64, start: Instant, turn: &mut Turn) -> Step {
-        let mut m = self.cfg.models.clone();
-        for model in [m.fast.clone(), m.smart.clone()] {
-            if let (false, Some(k)) = (m.coords.contains_key(&model), learn::known(&model)) {
-                m.coords.insert(model, k.coords);
-            }
-        }
+        let m = self.cfg.models.clone();
+        let size = self.test_size();
+        let known = [&m.fast, &m.smart].map(|n| (n.clone(), learn::coords(&self.cfg, n, size, (obs.w, obs.h))));
+        let coords = move |model: &str| known.iter().find(|k| k.0 == model).map_or(Coords::Norm, |k| k.1);
         let earlier = self.earlier.join("\n");
         let p = Prompt { task: &t.text, earlier: &earlier, custom: &t.custom, turns: &t.turns, observation: &obs.text, images: &obs.images };
-        let coords = |model: &str| Coords::for_model(model, m.coords.get(model), obs.w, obs.h);
         let make = |model: &str, effort: &str| prompt::build(&p, model, effort, coords(model), &t.id);
         let (first, second) = if smart {
             ((&m.smart, &m.smart_effort), (&m.fast, &m.fast_effort))
@@ -681,22 +735,20 @@ impl Worker {
         let hedge = (!smart && self.cfg.speed.hedge_after_ms > 0).then(|| Duration::from_millis(self.cfg.speed.hedge_after_ms));
         (self.ui)(Ui::Thinking { smart });
         let reply = client.stream(make(first.0, first.1), backup, hedge);
-        let (w, h) = (obs.w, obs.h);
-        let overrides = m.coords.clone();
-        let coords = move |model: &str| Coords::for_model(model, overrides.get(model), w, h);
 
         let mut parser = Parser::default();
         let mut c = coords(first.0);
         let mut model = 0usize;
         let mut ttft = Duration::ZERO;
         let mut provider = String::new();
-        let mut exec = Exec { typing: None, since: None };
+        let mut exec = Exec { typing: None, since: None, scroll: None };
         let r = self.consume(&reply, &mut c, &coords, &names, &mut model, &mut ttft, &mut provider, &mut parser, t, turn, &mut exec);
         if let Some(b) = exec.typing.take() {
             // Interrupted mid-word: remember what did get typed.
             turn.said.push(Said::Typed(b));
         }
         t.expect = exec.since.take();
+        t.scroll = exec.scroll.take();
         if matches!(r, Err(Halt::Look | Halt::Finished(_) | Halt::Ask(_) | Halt::Escalate(_))) {
             t.billing = Some(reply.finish_quietly(t.cost.clone()));
         }
@@ -820,7 +872,7 @@ impl Worker {
         match self.interrupts() {
             Err(Halt::Human) => self.wait_for_human(t),
             Err(Halt::Steer(s)) => {
-                t.turns.push(Turn { said: vec![], result: format!("The user added: {s}") });
+                t.turns.push(Turn { said: vec![], result: format!("The user added: {}", slash::expand(&s).unwrap_or(s)) });
                 Ok(())
             }
             r => r,
@@ -835,7 +887,7 @@ impl Worker {
             match rx.recv_timeout(Duration::from_millis(100)) {
                 Ok(Cmd::Human) => {}
                 Ok(Cmd::Say(s)) if !s.trim().is_empty() => {
-                    t.turns.push(Turn { said: vec![], result: format!("The user added: {}", s.trim()) });
+                    t.turns.push(Turn { said: vec![], result: format!("The user added: {}", slash::expand(&s).unwrap_or_else(|| s.trim().into())) });
                     break;
                 }
                 Ok(c) => self.interrupt(c)?,
@@ -913,6 +965,9 @@ impl Worker {
             }
             Event::Action(a) => {
                 let a = to_fractions(a, c)?;
+                if !matches!(a, Action::Scroll { .. } | Action::Wait(_) | Action::Look) {
+                    x.scroll = None; // Something else changed the screen as well.
+                }
                 turn.said.push(Said::Act(a.clone()));
                 self.act(a, t, x)
             }
@@ -936,7 +991,14 @@ impl Worker {
             _ => 80,
         };
         match before {
-            Some(b) if !next_is_key => self.watch(&b, Need::React).map(|_| ()),
+            Some(b) if !next_is_key => {
+                let (f, th) = self.watch(&b, Need::React)?;
+                // What comes next was aimed at the page as it is after the scroll.
+                if x.scroll.is_some() {
+                    self.stand_still(f, th)?;
+                }
+                Ok(())
+            }
             _ => {
                 std::thread::sleep(Duration::from_millis(wait));
                 Ok(())
@@ -1008,6 +1070,9 @@ impl Worker {
                 (self.ui)(Ui::Action { text: "Scrolling".into() });
                 self.clear_way(px, py)?;
                 let before = snap(self)?;
+                if x.scroll.is_none() {
+                    x.scroll = Some((self.desk().capture()?, px));
+                }
                 self.move_pointer(px, py, CursorKind::Scroll)?;
                 self.takeover.mark_own();
                 self.desk().wheel(dy, dx)?;
@@ -1368,6 +1433,7 @@ impl Worker {
 struct Exec {
     typing: Option<String>,
     since: Option<(Need, Option<Thumb>)>,
+    scroll: Option<(Frame, f64)>,
 }
 
 #[derive(PartialEq, Clone, Copy)]

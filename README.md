@@ -187,6 +187,24 @@ gnome-extensions enable swoop@inpriv.xyz
 [The website](https://swoop.inpriv.xyz/#commands) shows every command and what it prints.
 
 **In the bar,** just start typing. Enter starts the task, Esc or the × closes the bar.
+Shift+Enter starts a new line, and the box grows with the text.
+
+**Type `/` for a list of commands.** It narrows as you type. The arrows pick one, Enter
+or Tab writes it into the box, and Enter again runs it. Esc closes the list.
+
+| | |
+| --- | --- |
+| `/fix` | finds what's wrong on the screen and fixes it. Add a few words to say what |
+| `/run COMMAND` | runs a shell command, after asking you, and says what came of it |
+| `/undo` | takes back what the last task changed |
+| `/last` | shows the latest tasks |
+| `/clear` | starts fresh, without the earlier tasks in mind |
+| `/voice` | listens instead |
+| `/settings` | opens the settings |
+| `/stop` | stops the running task |
+| `/help` | shows all of this in the bar |
+
+A command can also come last, on a line of its own below the text it is about.
 
 **Change your mind halfway.** Press your `swoop` key or click the bar and type a
 correction. It holds still while you type. With `swoop voice` it keeps working
@@ -312,12 +330,15 @@ smart = "google/gemini-3.6-flash"            # steps in when fast gets stuck or 
 Run `swoop bench` with a few names
 to see which is quickest and most accurate from where you are.
 
-Models write positions in different ways. The first time you use one, Swoop shows it
-four pictures of buttons to find out which way it uses. That takes a second or two and
-costs a fraction of a cent.
+Models write positions in different ways, and some are always off by the same amount.
+The first time you use one, Swoop shows it eight pictures of buttons in the shape of
+your screen. From the answers it works out how the model points, and corrects every
+click after that. It takes a second or two, costs less than a cent, and happens again
+when you move to a screen of another shape.
 
 To go faster still, set `image_long_edge = 1024` for smaller screenshots, though
-small text suffers. A lower `hedge_after_ms` brings in the second model sooner and
+small text suffers. The number is for a 16:9 screen; an ultrawide gets a wider picture
+of the same height. A lower `hedge_after_ms` brings in the second model sooner and
 costs a little more.
 
 ## If something is off

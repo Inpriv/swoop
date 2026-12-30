@@ -14,6 +14,7 @@ pub mod look;
 pub mod openrouter;
 pub mod prompt;
 pub mod takeover;
+pub mod slash;
 pub mod undo;
 pub mod update;
 pub mod voice;

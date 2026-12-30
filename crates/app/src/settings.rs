@@ -112,7 +112,7 @@ fn model_row(m: &Model, in_use: bool) -> gtk::Box {
     let side = column(1);
     side.set_valign(gtk::Align::Center);
     let mut facts = vec![if in_use { format!("{}, in use", price(m)) } else { price(m) }];
-    facts.extend(learn::known(&m.id).map(|k| format!("hit {} of {}", k.hits, k.of)));
+    facts.extend(learn::known_anywhere(&m.id).map(|k| format!("hit {} of {}", k.hits, k.of)));
     for f in facts {
         let l = text(&f, "more");
         l.set_wrap(false);
@@ -400,7 +400,7 @@ impl Settings {
         p.append(&row("Screenshots", "Small is faster and cheaper, large keeps small text sharp", &sizes));
         let route = [("latency", "Quickest reply"), ("throughput", "Most output"), ("auto", "Up to OpenRouter")];
         p.append(&row("Which provider runs the model", "", &self.choose(&route, &c.speed.route, "speed", "route")));
-        p.append(&row("Test new models once", "Four pictures of buttons show whether a model can point. It costs a fraction of a cent", &self.switch(c.models.check, "models", "check")));
+        p.append(&row("Test new models once", "Eight pictures of buttons show how a model points on your screen, so its clicks can be corrected. It costs less than a cent", &self.switch(c.models.check, "models", "check")));
     }
 
     /// The button that shows a model and opens the list.
@@ -427,7 +427,7 @@ impl Settings {
             } else if !list.is_empty() {
                 parts.push("OpenRouter doesn't list this as a model that accepts images".into());
             }
-            if let Some(k) = learn::known(&id) {
+            if let Some(k) = learn::known_anywhere(&id) {
                 parts.push(format!("Hit {} of {} buttons in the quick test", k.hits, k.of));
             }
             about.set_label(&parts.join(". "));

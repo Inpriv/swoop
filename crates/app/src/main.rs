@@ -5,6 +5,7 @@ mod bar;
 mod eye;
 mod place;
 mod pointer;
+mod prompt;
 mod settings;
 mod shortcuts;
 

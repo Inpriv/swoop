@@ -33,8 +33,10 @@ class S:
         if GNOME:
             time.sleep(0.15); a = list(a)
             while a:
-                x = a.pop(0)
-                sp.run([PY, ROOT + "/tests/gnome_tool.py", *(["key", {"Return": "28", "Escape": "1"}[a.pop(0)]] if x == "-k" else ["type", x])], check=True)
+                x = a.pop(0); codes = {"Return": "28", "Escape": "1", "Up": "103", "Down": "108", "Tab": "15", "a": "30", "shift": "42", "ctrl": "29"}
+                if x == "-M": mod, _, k, _, _ = [a.pop(0) for _ in range(5)]; what = ["key", codes[mod], codes[k]]  # -M mod -k key -m mod
+                else: what = ["key", codes[a.pop(0)]] if x == "-k" else ["type", x]
+                sp.run([PY, ROOT + "/tests/gnome_tool.py", *what], check=True)
         else: sp.run(["wtype", "-s", "150", *a], check=True)
         time.sleep(0.05)
     def pad(s): return json.load(open(s.d + "/pad"))
@@ -158,6 +160,42 @@ def question_and_answer(new):
     s.cmd("do", "write to Ana"); time.sleep(0.4); s.type("Ana K", "-k", "Return")
     assert s.wait(lambda: s.pad()["text"] == "to Ana K"), s.pad()
     m = open("/tmp/fake_messages.json").read(); assert "write to Ana" in m and "The user answered: Ana K" in m, m[-600:]
+def slash_list(new):
+    """The list after a slash: arrows, Enter, Tab, Esc, and a real task from it."""
+    s = new(["done all fixed"]); say = lambda *a: s.type(*a) or time.sleep(0.25)
+    say_all = lambda: open("/tmp/fake_messages.json").read()
+    s.cmd("open"); time.sleep(0.5); say("/"); s.shot("slash1"); say("-k", "Down"); say("-k", "Down"); say("-k", "Up"); s.shot("slash2")
+    say("-k", "Return"); assert not s.log(), "started instead of inserting"  # /run is in the box now
+    s.shot("slash3"); say("echo hi", "-k", "Return"); assert s.wait(lambda: s.history()), "no task"
+    assert s.history()[0]["task"] == "/run echo hi", s.history()[0]; assert "Run exactly this shell command" in say_all() and "\\necho hi" in say_all(), say_all()[-600:]
+    s.cmd("open"); time.sleep(0.4); say("/f"); say("-k", "Tab"); say("the red line", "-k", "Return")
+    assert s.wait(lambda: len(s.history()) == 2) and s.history()[1]["task"] == "/fix the red line", s.history()
+    s.cmd("open"); time.sleep(0.4); say("/"); say("-k", "Escape"); say("etc is where", "-k", "Return")  # Esc closes the list, not the bar
+    assert s.wait(lambda: len(s.history()) == 3) and s.history()[2]["task"] == "/etc is where", s.history()
+def slash_lines(new):
+    """The same in a box with several lines, where the command stands on the last one."""
+    s = new(["done ok"]); say = lambda *a: s.type(*a) or time.sleep(0.25); nl = ("-M", "shift", "-k", "Return", "-m", "shift")
+    s.cmd("open"); time.sleep(1.5 if GNOME else 0.5); say("the build broke"); say(*nl); say("see the terminal"); say(*nl); say("/"); s.shot("lines1")
+    say("-k", "Return"); s.shot("lines2"); assert not s.log(); say("please", "-k", "Return"); assert s.wait(lambda: s.history())
+    assert s.history()[0]["task"] == "the build broke\nsee the terminal\n/fix please", s.history()[0]
+    m = open("/tmp/fake_messages.json").read(); assert "Fix what is wrong" in m and "see the terminal" in m
+    # Up walks through the lines first and only then through what was typed before.
+    s.cmd("open"); time.sleep(0.4); say("one"); say(*nl); say("two"); say("-k", "Up"); say("X", "-k", "Return")
+    assert s.wait(lambda: len(s.history()) == 2) and s.history()[1]["task"] == "oneX\ntwo", s.history()[1]
+    s.cmd("open"); time.sleep(0.4); say("-k", "Up"); say("!", "-k", "Return"); assert s.wait(lambda: len(s.history()) == 3) and s.history()[2]["task"] == "oneX\ntwo!", s.history()
+def slash_bar(new):
+    """Commands the bar answers itself, without a model."""
+    s = new(["done first"]); say = lambda *a: s.type(*a) or time.sleep(0.4)
+    s.cmd("do", "remember me"); s.cmd("open"); time.sleep(0.4)
+    say("/clear"); say("-k", "Return"); s.shot("clear"); n = len(s.log())
+    say("/help"); say("-k", "Return"); s.shot("help"); say("/last"); say("-k", "Return"); s.shot("last")
+    say("/hlep"); say("-k", "Return"); s.shot("typo"); assert len(s.log()) == n, "asked a model"
+    s.type("-M", "ctrl", "-k", "a", "-m", "ctrl"); say("next", "-k", "Return"); assert s.wait(lambda: len(s.history()) == 2) and s.history()[1]["task"] == "next", s.history()
+    assert "remember me" not in open("/tmp/fake_messages.json").read(), "still had the earlier task in mind"
+def slash_steering(new):
+    s = new(["wait 6\ndone late"]); s.cmd("open"); time.sleep(0.5); s.type("wait a while", "-k", "Return"); time.sleep(1.2); s.cmd("toggle"); time.sleep(0.5)
+    s.type("/"); time.sleep(0.3); s.shot("steer"); s.type("st"); time.sleep(0.3); s.type("-k", "Return"); time.sleep(0.2); s.type("-k", "Return")
+    assert s.wait(lambda: s.history() and s.history()[0]["outcome"].startswith("stopped"), 3), s.history()
 def undo(new):
     s = new(["type hello\ndone wrote it", "key ctrl+z\ndone taken back"])
     r = s.cmd("undo"); assert r.returncode == 1 and "nothing left to undo" in r.stderr + r.stdout, r

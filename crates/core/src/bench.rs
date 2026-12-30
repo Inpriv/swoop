@@ -30,8 +30,8 @@ pub struct Report {
     pub rounds: Vec<Round>,
 }
 
-pub const W: u32 = 1280;
-pub const H: u32 = 720;
+/// Of the picture in pixels.
+pub type Size = (u32, u32);
 
 /// How many of these clicks hit, if the model writes positions like this.
 pub fn hits(rounds: &[Round], c: Coords) -> usize {
@@ -56,9 +56,6 @@ impl Report {
     }
     pub fn cost(&self) -> f64 {
         self.rounds.iter().map(|r| r.cost).sum()
-    }
-    pub fn best_coords(&self) -> &'static str {
-        if self.hits(Coords::Pixel { w: W, h: H }) > self.hits(Coords::Norm) { "pixel" } else { "norm" }
     }
 }
 
@@ -92,7 +89,7 @@ fn glyph(c: char) -> [u8; 7] {
 }
 
 /// A fake app window with twelve buttons in shuffled spots.
-fn scene(seed: u64) -> (Frame, [[f64; 4]; 12]) {
+fn scene(seed: u64, (w, h): Size) -> (Frame, [[f64; 4]; 12]) {
     let mut rng = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
     let mut next = |n: u64| {
         rng ^= rng << 13;
@@ -100,24 +97,27 @@ fn scene(seed: u64) -> (Frame, [[f64; 4]; 12]) {
         rng ^= rng << 17;
         rng % n
     };
-    let mut f = Frame { w: W, h: H, data: vec![0; (W * H * 4) as usize] };
+    let mut f = Frame { w, h, data: vec![0; (w * h * 4) as usize] };
+    let (sw, sh) = (w as i64, h as i64);
     let mut fill = |x: i64, y: i64, w: i64, h: i64, c: [u8; 3]| {
-        for yy in y.max(0)..(y + h).min(H as i64) {
-            for xx in x.max(0)..(x + w).min(W as i64) {
-                let i = ((yy * W as i64 + xx) * 4) as usize;
+        for yy in y.max(0)..(y + h).min(sh) {
+            for xx in x.max(0)..(x + w).min(sw) {
+                let i = ((yy * sw + xx) * 4) as usize;
                 f.data[i..i + 4].copy_from_slice(&[c[2], c[1], c[0], 255]);
             }
         }
     };
-    fill(0, 0, W as i64, H as i64, [236, 238, 241]);
-    fill(0, 0, W as i64, 34, [54, 66, 79]);
-    let mut slots: Vec<usize> = (0..24).collect();
+    fill(0, 0, sw, sh, [236, 238, 241]);
+    fill(0, 0, sw, 34, [54, 66, 79]);
+    let (cols, rows) = (((sw - 32) / 208).max(3), ((sh - 64) / 164).max(4));
+    let (cw, ch) = ((sw - 32) / cols, (sh - 64) / rows);
+    let mut slots: Vec<i64> = (0..cols * rows).collect();
     let mut boxes = [[0.0; 4]; 12];
     for (i, word) in WORDS.iter().enumerate() {
         let s = slots.swap_remove(next(slots.len() as u64) as usize);
         let (bw, bh) = (104, 34);
-        let x = 24 + (s as i64 % 6) * 208 + next(90) as i64;
-        let y = 56 + (s as i64 / 6) * 164 + next(110) as i64;
+        let x = 24 + (s % cols) * cw + next((cw - bw - 8).max(1) as u64) as i64;
+        let y = 56 + (s / cols) * ch + next((ch - bh - 12).max(1) as u64) as i64;
         fill(x, y, bw, bh, [255, 255, 255]);
         fill(x, y, bw, 1, [140, 150, 160]);
         fill(x, y + bh, bw, 1, [140, 150, 160]);
@@ -133,22 +133,21 @@ fn scene(seed: u64) -> (Frame, [[f64; 4]; 12]) {
             }
         }
         boxes[i] = [
-            x as f64 / W as f64,
-            y as f64 / H as f64,
-            (x + bw) as f64 / W as f64,
-            (y + bh) as f64 / H as f64,
+            x as f64 / w as f64,
+            y as f64 / h as f64,
+            (x + bw) as f64 / w as f64,
+            (y + bh) as f64 / h as f64,
         ];
     }
     (f, boxes)
 }
 
-pub fn run(cfg: &Config, client: &Client, model: &str, effort: &str, rounds: u64, mut progress: impl FnMut(u64)) -> Report {
+pub fn run(cfg: &Config, client: &Client, model: &str, effort: &str, rounds: u64, size: Size, mut progress: impl FnMut(u64)) -> Report {
     let mut out = vec![];
-    let over = cfg.models.coords.get(model).cloned().or_else(|| crate::learn::known(model).map(|k| k.coords));
-    let coords = Coords::for_model(model, over.as_ref(), W, H);
+    let coords = crate::learn::coords(cfg, model, size, size);
     for i in 0..rounds {
         progress(i);
-        let r = round(cfg, client, model, effort, i, coords, Duration::from_secs(60));
+        let r = round(cfg, client, model, effort, i, coords, size, Duration::from_secs(60));
         let fatal = r.error.as_ref().is_some_and(|e| e.contains("API key") || e.contains("credit") || e.contains("No provider"));
         out.push(r);
         if fatal {
@@ -159,10 +158,11 @@ pub fn run(cfg: &Config, client: &Client, model: &str, effort: &str, rounds: u64
 }
 
 /// Shows the model one screen and has it click one button.
-pub fn round(cfg: &Config, client: &Client, model: &str, effort: &str, i: u64, coords: Coords, patience: Duration) -> Round {
-    let (frame, boxes) = scene(i + 7);
+#[allow(clippy::too_many_arguments)]
+pub fn round(cfg: &Config, client: &Client, model: &str, effort: &str, i: u64, coords: Coords, size: Size, patience: Duration) -> Round {
+    let (frame, boxes) = scene(i + 7, size);
     let k = (i as usize * 5 + 3) % 12;
-    let e = Encoder::default().encode(&frame, None, W, cfg.speed.jpeg_quality, &[]).expect("encoding the test image");
+    let e = Encoder::default().encode(&frame, None, 4096, cfg.speed.jpeg_quality, &[]).expect("encoding the test image");
     let url = format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(e.jpeg));
     let p = Prompt {
         task: &format!("Click the {} button once.", WORDS[k]),
@@ -209,6 +209,24 @@ pub fn round(cfg: &Config, client: &Client, model: &str, effort: &str, i: u64, c
             Err(_) => {
                 r.error = Some(format!("no answer within {} seconds", patience.as_secs()));
                 return r;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn buttons_fit_on_screens_of_every_shape() {
+        for size in [(1280, 720), (1720, 720), (2048, 576), (720, 1280), (1280, 800), (576, 1024)] {
+            for seed in 0..40 {
+                let (_, b) = scene(seed, size);
+                for (i, p) in b.iter().enumerate() {
+                    assert!(p[0] > 0.0 && p[1] > 0.0 && p[2] < 1.0 && p[3] < 1.0, "{size:?} {p:?}");
+                    assert!(b[..i].iter().all(|q| p[0] > q[2] || q[0] > p[2] || p[1] > q[3] || q[1] > p[3]), "{size:?} overlap");
+                }
             }
         }
     }
