@@ -1,7 +1,7 @@
 {
   "uuid": "swoop@inpriv.xyz",
   "name": "Swoop",
-  "description": "Lets Swoop see which windows are open and switch between them. Only Swoop can ask.",
+  "description": "Lets Swoop see which windows are open, switch between them, and hide your pointer while its own is moving. Only Swoop can ask.",
   "url": "https://github.com/Inpriv/swoop",
   "shell-version": ["46", "47", "48", "49", "50", "51"]
 }

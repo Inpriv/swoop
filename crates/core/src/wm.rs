@@ -263,6 +263,12 @@ impl Wm {
         r.ok().flatten()
     }
 
+    /// GNOME keeps running the extension it had at login, also after an update.
+    pub fn needs_login(&self) -> bool {
+        let Self::Gnome(c) = self else { return false };
+        gnome_ask(c).is_ok() && c.call_method(Some(GNOME_NAME), GNOME_PATH, Some(GNOME_NAME), "HidePointer", &(false,)).is_err()
+    }
+
     /// The pointer in global logical coordinates, where the desktop tells us.
     pub fn cursor(&self) -> Option<(f64, f64)> {
         match self {

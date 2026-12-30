@@ -17,4 +17,4 @@ log = "0.4"
 serde_json = "1"
 toml_edit = "0.25"
 swoop-core = { path = "../core" }
-x11rb = { version = "0.14", features = ["shape"] }
+x11rb = { version = "0.14", features = ["shape", "xfixes"] }

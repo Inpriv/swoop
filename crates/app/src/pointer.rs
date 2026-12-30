@@ -167,6 +167,10 @@ impl Pointer {
         });
     }
 
+    pub fn on_screen(&self) -> bool {
+        self.window.is_visible() && self.arrow.is_visible()
+    }
+
     /// Leaves the picture until the next move.
     pub fn aside(&self) {
         self.arrow.set_visible(false);

@@ -113,13 +113,21 @@ impl Default for Safety {
     }
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize, Default)]
+impl Default for ScreenCfg {
+    fn default() -> Self {
+        Self { output: String::new(), backend: String::new(), hide_cursor: true }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ScreenCfg {
     /// Output name such as "DP-1". Empty follows the focused monitor.
     pub output: String,
     /// auto | wlroots | kwin | x11
     pub backend: String,
+    /// Leave only Swoop's own pointer on the screen while it works. GNOME and X11.
+    pub hide_cursor: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]

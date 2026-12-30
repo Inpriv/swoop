@@ -39,6 +39,7 @@ yield_to_mouse = true         # pause when you move the mouse
 [screen]
 output = ""                   # e.g. "DP-1". Empty follows the focused monitor
 backend = ""                  # empty = detect. Or wlroots, kwin, gnome, x11
+hide_cursor = true            # hide your own pointer while Swoop's moves (GNOME and X11)
 
 [voice]
 model = "openai/whisper-large-v3-turbo"

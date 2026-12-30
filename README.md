@@ -162,7 +162,9 @@ it to stop Swoop on the spot.
 **There is a small GNOME extension, and you should turn it on.** GNOME tells apps
 nothing about your other windows. With the extension Swoop can switch to a window by
 name, knows which monitor you are on, and asks before Enter sends a message in a chat
-app. It answers only to Swoop. The package installs it. Log out and in once, then
+app. It also hides your own pointer while Swoop's is moving, so you see only one. Yours
+is back as soon as you move the mouse, and when Swoop is done, asks you something or
+quits. It answers only to Swoop. The package installs it. Log out and in once, then
 run:
 
 ```sh
@@ -402,6 +404,7 @@ export SWOOP_BIN=/usr/bin/swoop SWOOP_BINDIR=/usr/bin
 sh tests/gnome_allow.sh
 python3 tests/scenarios.py
 python3 tests/app_scenarios.py
+python3 tests/gnome_cursor.py
 ```
 
 ## Credits

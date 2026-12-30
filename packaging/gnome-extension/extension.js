@@ -1,9 +1,12 @@
 // GNOME keeps the list of open windows to itself. Swoop needs it to switch to a
 // window by name, and to ask you before Enter sends a message in a chat app.
-// This answers those questions for Swoop, and refuses every other program.
+// It also hides your pointer while Swoop's own is at work.
+// This does both for Swoop, and refuses every other program.
 
+import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import Meta from 'gi://Meta';
 import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
@@ -11,6 +14,7 @@ const NAME = 'io.github.swoop.Windows', PATH = '/io/github/swoop/Windows';
 const INTERFACE = `<node><interface name="${NAME}">
   <method name="List"><arg type="s" direction="out"/></method>
   <method name="Focus"><arg type="t" direction="in"/><arg type="b" direction="out"/></method>
+  <method name="HidePointer"><arg type="b" direction="in"/><arg type="b" direction="out"/></method>
 </interface></node>`;
 
 export default class SwoopExtension extends Extension {
@@ -22,6 +26,7 @@ export default class SwoopExtension extends Extension {
   }
 
   disable() {
+    this._showPointer();
     Gio.bus_unown_name(this._name);
     this._object.unexport();
     this._object = this._known = null;
@@ -77,5 +82,54 @@ export default class SwoopExtension extends Extension {
       }
       return !!w;
     });
+  }
+
+  HidePointerAsync([hide], invocation) {
+    return this._answer(invocation, '(b)', () => {
+      // Asked again, it stays hidden all the way through.
+      const back = this._pointerBack;
+      this._pointerBack = hide ? this._hidePointer(invocation.get_sender()) : null;
+      back?.();
+      return hide;
+    });
+  }
+
+  // The same way as GNOME's own magnifier. Without inhibit_unfocus, apps would get no
+  // clicks while the pointer is hidden.
+  _hidePointer(sender) {
+    const tracker = global.backend.get_cursor_tracker?.() ?? Meta.CursorTracker.get_for_display(global.display);
+    const seat = (global.stage.get_context?.().get_backend() ?? Clutter.get_default_backend()).get_default_seat();
+    let again = 0;
+    seat.inhibit_unfocus();
+    if (tracker.inhibit_cursor_visibility) {
+      tracker.inhibit_cursor_visibility();
+    } else {
+      const off = () => tracker.get_pointer_visible() && tracker.set_pointer_visible(false);
+      again = tracker.connect('visibility-changed', off);
+      off();
+    }
+    // You get it back when Swoop is gone, and when it hangs and stops asking.
+    const watch = Gio.bus_watch_name_on_connection(Gio.DBus.session, sender, Gio.BusNameWatcherFlags.NONE, null, () => this._showPointer());
+    const timer = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 10, () => {
+      this._showPointer();
+      return GLib.SOURCE_REMOVE;
+    });
+    return () => {
+      GLib.source_remove(timer);
+      Gio.bus_unwatch_name(watch);
+      if (again) {
+        tracker.disconnect(again);
+        tracker.set_pointer_visible(true);
+      } else {
+        tracker.uninhibit_cursor_visibility();
+      }
+      seat.uninhibit_unfocus();
+    };
+  }
+
+  _showPointer() {
+    const back = this._pointerBack;
+    this._pointerBack = null;
+    back?.();
   }
 }

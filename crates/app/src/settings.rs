@@ -608,6 +608,11 @@ impl Settings {
         b.connect_clicked(move |_| me.show_file(&config::style_path()));
         p.append(&row("Your own colours, fonts and sizes", "matugen and pywal can write this file too", &b));
 
+        if crate::cursor::supported() {
+            let on = self.cfg.borrow().screen.hide_cursor;
+            p.append(&row("Hide my pointer while Swoop works", "It comes back when you move the mouse. GNOME needs Swoop's extension for this", &self.switch(on, "screen", "hide_cursor")));
+        }
+
         let mut names = vec![];
         let list = gdk::Display::default().expect("a display").monitors();
         for m in (0..list.n_items()).filter_map(|i| list.item(i).and_downcast::<gdk::Monitor>()) {

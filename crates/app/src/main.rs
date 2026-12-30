@@ -2,6 +2,7 @@
 //! Stays in the background so opening the bar takes one frame.
 
 mod bar;
+mod cursor;
 mod eye;
 mod place;
 mod pointer;

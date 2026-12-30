@@ -1,5 +1,6 @@
 //! The bar and the card above it.
 
+use crate::cursor::Cursor;
 use crate::eye::{set, Eye, Mood};
 use crate::pointer::Pointer;
 use crate::prompt::Prompt;
@@ -42,6 +43,8 @@ pub struct Bar {
     shell: gtk::Box,
     card: RefCell<Option<gtk::Box>>,
     eye: Eye,
+    /// The user's own mouse pointer.
+    mouse: Rc<Cursor>,
     entry: Prompt,
     menu: RefCell<Option<Menu>>,
     /// Where the word starts whose list was closed with Esc.
@@ -252,6 +255,7 @@ impl Bar {
             .collect();
         let me = Rc::new(Self {
             pointer: Pointer::new(app),
+            mouse: Rc::default(),
             window, bar, eye, entry, status, clock, mic, stop, gear, close, engine, tx, user_css,
             shell: frame,
             card: RefCell::new(None),
@@ -449,6 +453,7 @@ impl Bar {
         match u {
             Ui::Started { output, .. } => {
                 *self.monitor.borrow_mut() = place::monitor(&output);
+                self.mouse.prepare();
                 self.began.set(Some(Instant::now()));
                 self.drop_card();
                 self.status.set_text("Looking");
@@ -475,6 +480,9 @@ impl Bar {
             }
             Ui::Cursor { x, y, kind } => {
                 self.pointer.go(x, y, &kind);
+                if self.state.get() == State::Working && self.pointer.on_screen() {
+                    self.mouse.hide();
+                }
                 self.engine.overlay.lock().unwrap().set_pointer(self.pointer.covers());
                 // The bar sits low and centred, so most targets are up and to a side.
                 let from = if self.top.get() { 0.05 } else { 0.95 };
@@ -499,6 +507,7 @@ impl Bar {
             }
             Ui::Held => self.steer_ready(),
             Ui::Paused => {
+                self.mouse.show();
                 self.status.set_text("You have the mouse");
                 self.eye.mood(Mood::Paused);
             }
@@ -1087,6 +1096,9 @@ impl Bar {
         self.keep_open();
         self.close_menu();
         let before = self.state.replace(s);
+        if s != Working {
+            self.mouse.show();
+        }
         let typing = matches!(s, Input | Key | Steering | Resting);
         self.entry.area.set_visible(typing);
         self.status.set_visible(!typing);

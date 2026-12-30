@@ -394,6 +394,9 @@ fn doctor() -> Result<()> {
         ),
         w => line(Some(true), "Windows", format!("{n} open, through {w}")),
     }
+    if wm.needs_login() {
+        line(None, "Extension", "GNOME still runs the one from before the update. Log out and in once, so Swoop can hide your pointer while it works".into());
+    }
     match swoop_core::takeover::source() {
         "none" => line(
             None,
